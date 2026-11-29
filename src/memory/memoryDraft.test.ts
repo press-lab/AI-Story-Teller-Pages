@@ -32,6 +32,26 @@ function insert(adventure: Adventure, proposal: MemoryProposal) {
 }
 
 describe("explicit memory drafting context", () => {
+  it("uses shared Character creation guidance and preserves evidence-only appends", () => {
+    const { adventure, request } = fixture();
+    const characterRequest = { ...request, destination: "storyCard" as const, description: "Invent a new character." };
+    const createPrompt = draftMessages(adventure, characterRequest)[0].content;
+    expect(createPrompt).toContain("recognizable physical description");
+    expect(createPrompt).toContain("state a personal ambition");
+    expect(createPrompt).toContain("Example lines: Three representative lines");
+    expect(createPrompt).toContain("Invent characterization only where the brief authorizes");
+
+    const suggestPrompt = draftMessages(adventure, { ...characterRequest, action: "suggest", description: "" })[0].content;
+    expect(suggestPrompt).toContain("Example lines: Three representative lines");
+    expect(suggestPrompt).toContain("Do not invent unsupported facts.");
+    expect(suggestPrompt).toContain("identify what is missing in the rationale");
+
+    adventure.storyCards.push(makeStoryCard({ id: "existing-character", type: "character", title: "Iona", content: "Iona is a cartographer." }));
+    const appendPrompt = draftMessages(adventure, { ...characterRequest, targetId: "existing-character" })[0].content;
+    expect(appendPrompt).toContain("Append; preserve the existing body and voice contract.");
+    expect(appendPrompt).not.toContain("Example lines: Three representative lines");
+    expect(appendPrompt).toContain("Do not invent unsupported facts.");
+  });
   it("sends complete selected references and exactly the last 20 entries in source order", () => {
     const { adventure, request } = fixture();
     const context = resolveDraftContext(adventure, request);
