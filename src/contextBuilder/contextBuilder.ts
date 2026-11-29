@@ -53,6 +53,7 @@ OUT-OF-CHARACTER BOUNDARY:
 Honour every section within these boundaries. For in-character input, continue the scene in prose. Keep the player able to act.`;
 
 interface BuildOptions {
+  semanticRetrieval?: import("../retrieval/vectorTypes").RetrievalDiagnostics;
   providerConfig?: ProviderConfig;
   currentInput?: string;
   latestModelOutput?: string;
@@ -487,6 +488,9 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
   const storyCardItems: ContextItem[] = [];
   const unmatchedStoryCards: Adventure["storyCards"] = [];
   const recalledEvents = selectEventMemories(adventure.storyCards, triggerText);
+  const semanticIds = new Set(options.semanticRetrieval?.candidates.map(candidate => candidate.storyCardId));
+  const semanticOnly = new Set<string>();
+  const ordinaryReasons = new Map<string, string[]>();
   for (const card of prioritySort(adventure.storyCards)) {
     if (card.type === "relationship") continue;
     const forced = isForced(adventure, "storyCard", card.id);
@@ -500,11 +504,22 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
       : matchPatterns(triggerText, keysWithTitle, card.matchType ?? "phrase");
     if (match.matched) triggeredThreadIds.add(card.id);
     const matched = card.inclusionPolicy === "always" || card.pinned || forced || (card.inclusionPolicy !== "manual" && match.matched);
-    if (matched) {
+    if (semanticIds.has(card.id)) {
+      const reasons: string[] = [];
+      if (card.pinned) reasons.push("Pinned");
+      if (forced) reasons.push("Forced");
+      if (card.inclusionPolicy === "always") reasons.push("Always included");
+      if (match.matched) reasons.push((isHistoricalLore(card) ? "Historical recall: " : "Trigger: ") + match.pattern);
+      ordinaryReasons.set(card.id, reasons);
+    }
+    const semantic = options.semanticRetrieval?.mode === "enabled"
+      && semanticIds.has(card.id) && card.active && card.inclusionPolicy !== "manual";
+    if (matched || semantic) {
+      if (!matched) semanticOnly.add(card.id);
       const historical = isHistoricalLore(card) || card.memoryMode === "historical";
       const excerpt = loreExcerpt(card, storyCardContextContent(card), triggerText);
       const next = item(card.id, "storyCard", card.title, (historical ? "Historical reference; use only when relevant, do not force a callback.\n" : "") + excerpt.content, card.priority, card.protected, card.pinned, card.active, card.inclusionPolicy, "user");
-      pushIncluded(next, `Story card included by ${card.pinned ? "pin" : forced ? "manual force" : card.inclusionPolicy === "always" ? "always policy" : `trigger ${match.pattern}`}; priority=${card.priority}; protected=${card.protected}.`);
+      pushIncluded(next, `Story card included by ${!matched ? "local semantic match" : card.pinned ? "pin" : forced ? "manual force" : card.inclusionPolicy === "always" ? "always policy" : `trigger ${match.pattern}`}; priority=${card.priority}; protected=${card.protected}.`);
       if (excerpt.truncated) decisions.push(decision(next, "truncated", "budget_exceeded", "Lore excerpt bounded by card token budget; full history remains in Content."));
       storyCardItems.push(next);
     } else {
@@ -734,10 +749,19 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
   // Freeze sources after baseline trimming. Supplemental cards cannot displace baseline memory
   // or become sources during this build. Older history yields to supplemental cards.
   const baselineItems = sections.flatMap(entry => entry.items);
+  const semanticBaselineIds = new Set(baselineItems.filter(entry =>
+    entry.sourceType === "storyCard" && semanticOnly.has(entry.id)).map(entry => entry.id));
   const chainedCandidates = resolveChainedStoryCardTriggers(
     adventure,
     baselineItems.filter(entry => entry.sourceType === "component"),
     baselineItems.filter(entry => entry.sourceType === "storyCard"),
+    [],
+    semanticBaselineIds.size ? {
+      destinationOnlyIds: semanticBaselineIds,
+      onMatched: candidate => {
+        ordinaryReasons.get(candidate.destinationId)?.push("One-hop match from " + candidate.sourceTitle + ": " + candidate.matchedTriggerPhrase);
+      },
+    } : undefined,
   );
   const resolvedChainedIds = new Set<string>();
   for (const candidate of chainedCandidates) {
@@ -816,7 +840,30 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
     (proposal) => proposal.status === "pending" && proposal.proposedType !== "plotPressureUpdate",
   );
 
+  const semanticRetrieval = options.semanticRetrieval;
+  const diagnosticCandidates = new Map<string, import("../retrieval/vectorTypes").VectorCandidate>();
+  for (const candidate of semanticRetrieval?.candidates ?? []) {
+    const previous = diagnosticCandidates.get(candidate.storyCardId);
+    if (!previous || candidate.score > previous.score) diagnosticCandidates.set(candidate.storyCardId, candidate);
+  }
+  const semanticDecisions = semanticRetrieval && [...diagnosticCandidates.values()].map(candidate => {
+    const card = adventure.storyCards.find(entry => entry.id === candidate.storyCardId);
+    const included = sections.some(section => section.id === "storyCards" && section.items.some(entry => entry.id === candidate.storyCardId));
+    const exclusion = excludedItems.find(entry => entry.sourceType === "storyCard" && entry.id === candidate.storyCardId);
+    const reasons = decisions.filter(entry => entry.sourceType === "storyCard"
+      && entry.itemId === candidate.storyCardId && entry.reason === "chained_trigger").map(entry => entry.detail);
+    return {
+      ...candidate,
+      title: card?.title ?? candidate.storyCardId,
+      ordinaryReasons: [...(ordinaryReasons.get(candidate.storyCardId) ?? []), ...reasons],
+      included,
+      exclusionReason: included ? undefined : exclusion?.reason,
+      exclusion: included ? undefined : exclusion?.detail ?? exclusion?.reason ?? "Card is ineligible.",
+    };
+  });
+
   return {
+    ...(semanticRetrieval && { semanticRetrieval, semanticDecisions }),
     messages: buildPayload(sections, finalRecentMessages),
     sections: sections.sort((a, b) => a.order - b.order),
     totalEstimatedTokens: totalTokens(sections),

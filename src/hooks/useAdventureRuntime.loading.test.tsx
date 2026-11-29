@@ -10,6 +10,7 @@ import { PlayPage } from "../pages/PlayPage";
 import { useAdventureRuntime } from "./useAdventureRuntime";
 import type { Adventure } from "../types/adventure";
 import type { RuntimeProviderSettings } from "../pages/pageTypes";
+import type { ResolveVectorCandidates } from "../retrieval/vectorService";
 
 vi.mock("../db/adventureDb", () => ({ saveAdventure: vi.fn(async () => undefined) }));
 vi.mock("../providers/openAICompatible", () => ({ sendOpenAICompatibleChatCompletion: vi.fn() }));
@@ -38,7 +39,10 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-function Harness({ provider = { ...defaultModelConfig, apiKey: "test" } }: { provider?: RuntimeProviderSettings } = {}) {
+function Harness({ provider = { ...defaultModelConfig, apiKey: "test" }, resolveVectorCandidates }: {
+  provider?: RuntimeProviderSettings;
+  resolveVectorCandidates?: ResolveVectorCandidates;
+} = {}) {
   const [adventure, setAdventure] = useState<Adventure | undefined>(() => {
     const initial = createDefaultAdventure("Loading feedback");
     initial.memoryDetectionSettings.enabled = false;
@@ -49,12 +53,34 @@ function Harness({ provider = { ...defaultModelConfig, apiKey: "test" } }: { pro
     return initial;
   });
   const runtime = useAdventureRuntime(adventure, setAdventure, provider,
-    () => {}, () => {}, () => {}, async () => {}, adventure!.memoryDetectionSettings);
-  return <><button onClick={() => setAdventure(createDefaultAdventure("Other adventure"))}>Switch adventure</button><PlayPage adventure={adventure!} dispatch={() => {}} loading={runtime.loading} error={runtime.error}
+    () => {}, () => {}, () => {}, async () => {}, adventure!.memoryDetectionSettings, resolveVectorCandidates);
+  return <>{resolveVectorCandidates && runtime.lastSentContext &&
+    <output aria-label="Recorded provider payload">{JSON.stringify(runtime.lastSentContext.messages)}</output>}<button onClick={() => setAdventure(createDefaultAdventure("Other adventure"))}>Switch adventure</button><PlayPage adventure={adventure!} dispatch={() => {}} loading={runtime.loading} error={runtime.error}
     saveStatus="saved" onSubmitTurn={runtime.submitTurn} onContinue={runtime.continueTurn}
     onRegenerate={runtime.regenerateLastResponse} onBuildContext={() => {}} onOpenContext={() => {}}
     onRememberThis={async () => {}} /></>;
 }
+
+it.each(["Action", "Continue", "Retry"])("resolves vectors for %s and records the same provider messages", async kind => {
+  const resolveVectorCandidates = vi.fn(async (_snapshot: Adventure, _input?: string) =>
+    ({ mode: "shadow" as const, durationMs: 1, candidates: [] }));
+  vi.mocked(sendOpenAICompatibleChatCompletion).mockResolvedValue({
+    raw: {}, content: "A breeze stirs the leaves beside the courtyard wall. A distant bell rings twice, and a guard steps into view, watching the gate with a thoughtful expression.",
+  });
+  render(<Harness resolveVectorCandidates={resolveVectorCandidates} />);
+  if (kind === "Action") {
+    fireEvent.change(screen.getByPlaceholderText("What does your character do?"), { target: { value: "I inspect the courtyard." } });
+    fireEvent.click(screen.getByTitle("Send"));
+  } else fireEvent.click(screen.getByRole("button", { name: kind }));
+  await frame(); await frame();
+  await vi.waitFor(() => expect(sendOpenAICompatibleChatCompletion).toHaveBeenCalledOnce());
+  const [[snapshot, input]] = resolveVectorCandidates.mock.calls;
+  expect(resolveVectorCandidates).toHaveBeenCalledOnce();
+  expect(input).toBe(kind === "Action" ? "I inspect the courtyard." : kind === "Retry" ? "I look around." : undefined);
+  expect(snapshot.messages.some(message => message.id === "assistant")).toBe(kind !== "Retry");
+  const sent = vi.mocked(sendOpenAICompatibleChatCompletion).mock.calls[0][0].messages;
+  expect(screen.getByLabelText("Recorded provider payload").textContent).toBe(JSON.stringify(sent));
+});
 
 async function frame() {
   await act(async () => {

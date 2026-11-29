@@ -32,6 +32,7 @@ import {
   latestAssistantOutput,
   reduceActions,
   runTurnPipeline,
+  beginVectorRetrieval,
 } from "../state/turnPipeline";
 import {
   buildStoryResponseCorrectionMessages,
@@ -175,6 +176,7 @@ export function useAdventureRuntime(
   openTab: (tabId: "memoryInbox") => void,
   refreshAdventures: () => Promise<void>,
   globalMemorySettings: MemoryDetectionSettings,
+  resolveVectorCandidates?: import("../retrieval/vectorService").ResolveVectorCandidates,
 ) {
   const [loading, setLoading] = useState(false);
   const [memoryWorkState, setMemoryWork] = useState<MemoryWorkStatus>();
@@ -195,6 +197,8 @@ export function useAdventureRuntime(
   const wasHiddenRef = useRef(false);
   const pendingRetryRef = useRef(false);
   const continueTurnRef = useRef<(() => Promise<void>) | undefined>(undefined);
+
+  const [sentContext, setSentContext] = useState<{ adventureId: string; context: ContextBuildResult }>();
   const previousLocalContext = useRef<{ key: string; context: ContextBuildResult; comparison: ContextBuildResult["localCacheComparison"] } | undefined>(undefined);
 
   function narrationContext(snapshot: Adventure, context: ContextBuildResult, remember = false): ContextBuildResult {
@@ -668,12 +672,17 @@ export function useAdventureRuntime(
     }
   }
 
-  const buildPreview = useCallback(() => {
+  const buildPreview = useCallback(async () => {
     if (!adventure) return;
     try {
-      setContextResult(narrationContext(adventure, buildContext({ ...adventure, memoryDetectionSettings: globalMemorySettings }, { providerConfig: mergeProviderConfig(adventure, providerSettings), latestModelOutput: latestAssistantOutput(adventure) })));
+      const latest = adventure.messages.at(-1);
+      const input = latest?.role === "user" ? latest.content : undefined;
+      const retrieval = beginVectorRetrieval(resolveVectorCandidates, adventure, input, latest?.inputMode);
+      const semanticRetrieval = retrieval ? await retrieval : undefined;
+      if (adventureRef.current !== adventure) return;
+      setContextResult(narrationContext(adventure, buildContext({ ...adventure, memoryDetectionSettings: globalMemorySettings }, { providerConfig: mergeProviderConfig(adventure, providerSettings), latestModelOutput: latestAssistantOutput(adventure), semanticRetrieval })));
     } catch (error) { setError(error instanceof Error ? error.message : "Correct the model context settings."); }
-  }, [adventure, providerSettings, globalMemorySettings, setContextResult]);
+  }, [adventure, providerSettings, globalMemorySettings, setContextResult, resolveVectorCandidates]);
 
 
   async function submitTurn(text: string, mode: InputMode = "story"): Promise<boolean> {
@@ -692,13 +701,17 @@ export function useAdventureRuntime(
       isNarratingRef.current = true;
       const result = await runTurnPipeline({
         adventure: base,
+        resolveVectorCandidates,
         text,
         mode,
         providerConfig: mergeProviderConfig(base, providerSettings),
         sendChatCompletion: async (messages, snapshot, context) => {
           snapshotWithUserMsg = snapshot;
           publishHistorySnapshot(snapshot);
-          setContextResult(narrationContext(snapshot, context, true));
+          const sent = narrationContext(snapshot, context, true);
+          setContextResult(sent);
+          if (context.semanticRetrieval) setSentContext({ adventureId: snapshot.id, context: { ...sent, messages } });
+          else setSentContext(undefined);
           const storyConfig = applyResponseLengthHint(
             mergeProviderConfig(snapshot, providerSettings),
             snapshot.activeState.responseLengthHint,
@@ -770,6 +783,7 @@ export function useAdventureRuntime(
       isNarratingRef.current = true;
       const result = await runTurnPipeline({
         adventure: base,
+        resolveVectorCandidates,
         text: "[continue]",
         mode: "story",
         recordUserInput: false,
@@ -777,7 +791,10 @@ export function useAdventureRuntime(
         providerConfig: mergeProviderConfig(base, providerSettings),
         sendChatCompletion: async (messages, snapshot, context) => {
           publishHistorySnapshot(snapshot);
-          setContextResult(narrationContext(snapshot, context, true));
+          const sent = narrationContext(snapshot, context, true);
+          setContextResult(sent);
+          if (context.semanticRetrieval) setSentContext({ adventureId: snapshot.id, context: { ...sent, messages } });
+          else setSentContext(undefined);
           const continueConfig = applyResponseLengthHint(
             mergeProviderConfig(snapshot, providerSettings),
             snapshot.activeState.responseLengthHint,
@@ -830,9 +847,15 @@ export function useAdventureRuntime(
       let next = ready;
       next = adventureReducer(next, { type: "REMOVE_LAST_ASSISTANT_MESSAGE" });
       const historyBaseline = next;
-      const lastUser = [...next.messages].reverse().find((m) => m.role === "user")?.content ?? "Continue.";
-      const context = buildContext(next, { providerConfig: mergeProviderConfig(next, providerSettings), currentInput: lastUser, latestModelOutput: latestAssistantOutput(next) });
-      setContextResult(narrationContext(next, context, true));
+      const lastUserMessage = [...next.messages].reverse().find((m) => m.role === "user");
+      const lastUser = lastUserMessage?.content ?? "Continue.";
+      const lastUserMode = lastUserMessage?.inputMode;
+      const retrieval = beginVectorRetrieval(resolveVectorCandidates, next, lastUser, lastUserMode);
+      const semanticRetrieval = retrieval ? await retrieval : undefined;
+      const context = buildContext(next, { providerConfig: mergeProviderConfig(next, providerSettings), currentInput: lastUser, latestModelOutput: latestAssistantOutput(next), semanticRetrieval });
+      const sent = narrationContext(next, context, true);
+      setContextResult(sent);
+      setSentContext(semanticRetrieval ? { adventureId: next.id, context: sent } : undefined);
 
       const regenConfig = applyResponseLengthHint(
         mergeProviderConfig(next, providerSettings),
@@ -1072,6 +1095,7 @@ Respond with ONLY the new content — no preamble, no labels, no explanation.`;
     clearError: () => setError(undefined),
     activeProviderConfig,
     buildPreview,
+    lastSentContext: sentContext?.adventureId === adventure?.id ? sentContext?.context : undefined,
     submitTurn,
     continueTurn,
     regenerateLastResponse,

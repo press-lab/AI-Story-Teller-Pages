@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildContext } from "../contextBuilder/contextBuilder";
+import { runTurnPipeline as runProviderTurn } from "./turnPipeline";
 import { adventureReducer } from "./adventureReducer";
 import { createDefaultAdventure, makeBrain, makeComponent, makeStoryCard, makeTriggerRule } from "./defaults";
 import type { Adventure, AdventureAction, ChatMessage, ContextBuildResult } from "../types/adventure";
@@ -7,6 +8,25 @@ import { makeMemoryProposal } from "../test/goldenAdventure";
 import { runLegacyCandidateFixture as runTurnPipeline } from "../test/legacyMemory";
 
 const timestamp = "2026-01-01T00:00:00.000Z";
+
+it.each(["enabled", "shadow", "failure"] as const)("resolves %s retrieval after preparing the input and sends one final payload", async mode => {
+  const adventure = createDefaultAdventure();
+  adventure.storyCards = [makeStoryCard({ id: "vector-only", title: "Belltower", content: "An abandoned bell is buried in snow." })];
+  const provider = vi.fn(async (_messages: ChatMessage[]) => ({ content: "Snow begins to fall." }));
+  const baseline = await runProviderTurn({ adventure, text: "I search the hillside.", sendChatCompletion: provider });
+  provider.mockClear();
+  const resolveVectorCandidates = vi.fn(async (snapshot: Adventure, input?: string) => {
+    expect(snapshot.messages.at(-1)?.content).toBe(input);
+    if (mode === "failure") throw new Error("Mocked inference failure");
+    return { mode, durationMs: 10, candidates: [{ storyCardId: "vector-only", score: 0.8 }] };
+  });
+  const result = await runProviderTurn({ adventure, text: "I search the hillside.", sendChatCompletion: provider, resolveVectorCandidates });
+  expect(provider).toHaveBeenCalledOnce();
+  expect(resolveVectorCandidates).toHaveBeenCalledOnce();
+  expect(provider.mock.calls[0][0]).toEqual(result.preProviderContext.messages);
+  if (mode === "enabled") expect(JSON.stringify(result.providerPayload)).toContain("An abandoned bell");
+  else expect(result.providerPayload).toEqual(baseline.providerPayload);
+});
 
 function dispatch(adventure: Adventure, action: AdventureAction): Adventure {
   return adventureReducer(adventure, action);

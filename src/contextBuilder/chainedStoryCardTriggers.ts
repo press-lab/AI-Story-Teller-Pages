@@ -20,33 +20,42 @@ export function resolveChainedStoryCardTriggers(
   includedComponents: readonly ContextItem[],
   includedStoryCards: readonly ContextItem[],
   additionalSources: readonly ContextItem[] = [],
+  semantic?: { destinationOnlyIds: ReadonlySet<string>; onMatched: (candidate: ChainedStoryCardCandidate) => void },
 ): ChainedStoryCardCandidate[] {
   const includedIds = new Set(includedStoryCards.map(source => source.id));
   const candidates = new Map<string, ChainedStoryCardCandidate>();
   // Prefer Story Cards, then stable source IDs when several sources match.
   const sources = [
-    ...[...includedStoryCards].sort((a, b) => a.id.localeCompare(b.id)),
+    ...includedStoryCards.filter(card => !semantic?.destinationOnlyIds.has(card.id)).sort((a, b) => a.id.localeCompare(b.id)),
     ...[...includedComponents].sort((a, b) => a.id.localeCompare(b.id)),
     ...additionalSources,
   ];
   const relationships = new Set(adventure.storyCards.filter(card => card.type === "relationship").map(card => card.id));
+  const reported = new Set<string>();
   for (const source of sources) {
     if (source.sourceType === "storyCard" && relationships.has(source.id)) continue;
     const recalledEvents = selectEventMemories(adventure.storyCards, source.content);
     for (const card of adventure.storyCards) {
-      if (card.type === "relationship" || !card.active || card.inclusionPolicy === "manual" || includedIds.has(card.id) || candidates.has(card.id)) continue;
+      const reportSelected = semantic?.destinationOnlyIds.has(card.id) && !reported.has(card.id);
+      if (card.type === "relationship" || !card.active || card.inclusionPolicy === "manual" || (includedIds.has(card.id) && !reportSelected) || candidates.has(card.id)) continue;
       const match = isHistoricalLore(card)
         ? { matched: recalledEvents.has(card.id), pattern: recalledEvents.get(card.id) }
         : matchPatterns(source.content, [card.title, ...card.keys], card.matchType ?? "phrase");
       if (!match.matched || !match.pattern) continue;
-      candidates.set(card.id, {
+      const candidate: ChainedStoryCardCandidate = {
         destinationId: card.id,
         sourceType: source.sourceType === "storyCard" ? "storyCard" : source.sourceType === "message" ? "message" : "component",
         sourceId: source.id,
         sourceTitle: source.title,
         matchedTriggerPhrase: match.pattern,
         sourceContent: source.content,
-      });
+      };
+      if (reportSelected) {
+        semantic?.onMatched(candidate);
+        reported.add(card.id);
+      } else {
+        candidates.set(card.id, candidate);
+      }
     }
   }
   const priorities = new Map(adventure.storyCards.map(card => [card.id, card.priority]));

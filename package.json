@@ -17,6 +17,7 @@
     "eval:memory": "node scripts/run-memory-eval.mjs"
   },
   "dependencies": {
+    "@huggingface/transformers": "3.7.6",
     "@vitejs/plugin-react": "^5.0.0",
     "jsonrepair": "^3.15.0",
     "react": "^19.0.0",

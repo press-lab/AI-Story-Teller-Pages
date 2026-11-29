@@ -1111,6 +1111,14 @@ export interface ChatMessage {
 }
 
 export interface ContextBuildResult {
+  semanticRetrieval?: import("../retrieval/vectorTypes").RetrievalDiagnostics;
+  semanticDecisions?: Array<import("../retrieval/vectorTypes").VectorCandidate & {
+    title: string;
+    ordinaryReasons: string[];
+    included: boolean;
+    exclusionReason?: ExcludedContextItem["reason"];
+    exclusion?: string;
+  }>;
   localCacheComparison?: { firstChangedSection?: ContextSectionKind; commonPrefixCharacters: number; previousRequest: boolean };
   messages: ChatMessage[];
   sections: ContextSection[];

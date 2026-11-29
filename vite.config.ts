@@ -12,6 +12,7 @@ function getCommitHash(): string {
 
 export default defineConfig({
   plugins: [react()],
+  worker: { format: "es" },
   base: "/AI-Story-Teller-Pages/",
   define: {
     __COMMIT_HASH__: JSON.stringify(getCommitHash()),

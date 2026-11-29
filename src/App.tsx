@@ -11,6 +11,7 @@ import { GitHubSaveConflictDialog } from "./components/GitHubSaveConflictDialog"
 import { defaultModelConfig } from "./state/defaults";
 import { useLocalStorage } from "./hooks/useLocalStorage";
 import { useAdventureRuntime } from "./hooks/useAdventureRuntime";
+import { useVectorRetrieval } from "./hooks/useVectorRetrieval";
 import { useAdventureLibrary } from "./hooks/useAdventureLibrary";
 import { useAdventureAutosave } from "./hooks/useAdventureAutosave";
 import { useCloudSyncController } from "./hooks/useCloudSyncController";
@@ -279,6 +280,7 @@ export default function App() {
 
   useAdventureAutosave(adventure, setSaveStatus, () => void library.refreshAdventures());
 
+  const vectorRetrieval = useVectorRetrieval(adventure);
   const runtime = useAdventureRuntime(
     adventure,
     setAdventure,
@@ -288,6 +290,7 @@ export default function App() {
     openTab,
     library.refreshAdventures,
     globalAdventureSettings.memoryDetectionSettings,
+    vectorRetrieval.service.resolve,
   );
 
   async function saveSyncedAdventures(syncedAdventures: Adventure[]) {
@@ -358,7 +361,7 @@ export default function App() {
       case "chronicle":
         return <ChroniclePage {...common} loading={runtime.loading} onEvaluateStoryCards={runtime.evaluateStoryCards} />;
       case "context":
-        return <ContextPreviewPage {...common} contextResult={contextResult} onBuildContext={runtime.buildPreview} providerConfig={runtime.activeProviderConfig} />;
+        return <ContextPreviewPage {...common} contextResult={contextResult} lastSentContext={runtime.lastSentContext} onBuildContext={runtime.buildPreview} providerConfig={runtime.activeProviderConfig} />;
       case "components":
         return <ComponentsPage {...common} loading={runtime.loading} onAuditComponents={runtime.auditComponents} onRegeneratePlotEssentials={runtime.regeneratePlotEssentials} onUpdatePEComponentNow={runtime.updatePEComponentNow} onGenerateComponent={runtime.generateComponent} />;
       case "storyCards":
@@ -404,6 +407,7 @@ export default function App() {
       case "settings":
         return (
           <SettingsPage
+            vectorRetrieval={vectorRetrieval}
             adventure={adventure}
             dispatch={dispatch}
             providerPresets={providerPresets}
@@ -472,6 +476,7 @@ export default function App() {
     if (activeTab === "settings") {
       return (
         <SettingsPage
+          vectorRetrieval={vectorRetrieval}
           adventure={adventure}
           dispatch={dispatch}
           providerPresets={providerPresets}

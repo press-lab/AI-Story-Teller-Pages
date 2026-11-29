@@ -2,6 +2,8 @@
 
 [Relationship Story Cards](docs/relationship-story-cards.md) link existing Character Cards by ID. Narration can include their shared history when all linked characters are in the final context and the full card fits.
 
+Optional browser-local semantic retrieval finds existing Story Cards by meaning. Settings includes installation, shadow mode, and device storage controls. [Local Semantic Retrieval](docs/local-vector-retrieval.md)
+
 Automatic memory now uses the [original independent memory foundation](docs/foundation-migration.md), with Pages evidence, review, chronology and browser-local saves preserved.
 
 A browser-only MVP for building and playing local AI adventure sessions. It uses React, TypeScript, Vite, IndexedDB persistence, and an OpenAI-compatible provider call. Users supply their own API key in Settings.
@@ -53,7 +55,7 @@ Context sections, in fixed order:
 | `aiInstructions` | B. AI Instructions | Components with `type === "aiInstructions"` |
 | `plotEssentials` | C. Plot Essentials | `plotEssentials` and one-sentence `activePressure` components |
 | `components` | E. Components | General always-on or pinned custom components |
-| `storyCards` | F. Story Cards | Triggered / pinned Story Cards |
+| `storyCards` | F. Story Cards | Ordinary Story Card selection, including optional local semantic matches |
 | `brains` | G. Brains | Active Brain entries for triggered characters |
 | `nextTurnNote` | J. Next Output Bias | User-written short-term steering note for the next generation |
 | `challengeMode` | M. Continuity Challenge | One-turn correction instruction when the player challenges continuity |
@@ -107,7 +109,7 @@ Use `src/memory/classificationPolicy.ts` for deterministic memory routing. Use `
 
 ### Deferred Memory Bank Idea
 
-An optional Inspectable Memory Bank may be useful later, but it is intentionally not part of the MVP. Story Cards, Brains, Memory Inbox, Plot Essentials, Active Pressure, Next Output Bias, and Recent Messages already cover the current context roles without an additional retrieval layer.
+An optional Inspectable Memory Bank may be useful later, but it is intentionally not part of the MVP. Story Cards, Brains, Memory Inbox, Plot Essentials, Active Pressure, Next Output Bias, and Recent Messages already cover the current context roles without a separate Memory Bank section.
 
 If added later, Memory Bank entries must be their own visible context section with item-level source turns, token cost, relevance reason, usage count, last-used timestamp, and approve/edit/archive/delete controls. They must never enter the model as an opaque retrieved-memory bucket.
 

@@ -139,17 +139,20 @@ interface CondenseEntry {
 
 interface ContextPreviewPageProps extends AdventurePageProps {
   contextResult?: ContextBuildResult;
-  onBuildContext: () => void;
+  onBuildContext: () => void | Promise<void>;
+  lastSentContext?: ContextBuildResult;
   providerConfig?: ProviderConfig;
 }
 
-export function ContextPreviewPage({ adventure, dispatch, contextResult, onBuildContext, providerConfig }: ContextPreviewPageProps) {
+export function ContextPreviewPage({ adventure, dispatch, contextResult, onBuildContext, providerConfig, lastSentContext }: ContextPreviewPageProps) {
   const [preferLivePreview, setPreferLivePreview] = useState(false);
+  const [showSent, setShowSent] = useState(true);
   const [copyStatus, setCopyStatus] = useState("");
   let contextError: string | undefined;
   let result: ContextBuildResult;
   try {
-    result = preferLivePreview ? buildContext(adventure, { providerConfig }) : (contextResult ?? buildContext(adventure, { providerConfig }));
+    result = preferLivePreview ? buildContext(adventure, { providerConfig })
+      : ((showSent && lastSentContext) || contextResult || buildContext(adventure, { providerConfig }));
   } catch (error) {
     contextError = error instanceof Error ? error.message : "Correct the model context settings.";
     result = buildContext(adventure);
@@ -284,7 +287,24 @@ export function ContextPreviewPage({ adventure, dispatch, contextResult, onBuild
           : "First narration request in this session."} Server-reported cached tokens are listed with each HTTP attempt.</p>}
       </div>
 
+      {result.semanticRetrieval && <section className="panel">
+        <h2>Local Story Card Retrieval</h2>
+        <p>{result.semanticRetrieval.mode === "shadow" ? "Shadow mode" : "Enabled"} · {result.semanticRetrieval.durationMs.toFixed(1)} ms</p>
+        {result.semanticRetrieval.error && <p role="status">{result.semanticRetrieval.error}</p>}
+        {!result.semanticDecisions?.length && <p>No semantic matches.</p>}
+        <ul>
+          {result.semanticDecisions?.map(entry => <li key={entry.storyCardId}>
+            <strong>{entry.title}</strong> · Semantic match, cosine {entry.score.toFixed(3)} · {entry.included ? "Included" : "Excluded"}
+            {entry.exclusion && <div>{entry.exclusionReason === "budget_exceeded" && <strong>Budget exclusion — </strong>}{entry.exclusion}</div>}
+            {entry.ordinaryReasons.length > 0 && <div>Existing retrieval — {entry.ordinaryReasons.join("; ")}</div>}
+          </li>)}
+        </ul>
+      </section>}
       <div className="editor-command-bar context-preview-toolbar">
+        {lastSentContext && <button type="button" aria-pressed={showSent && !preferLivePreview} onClick={() => {
+          setPreferLivePreview(false);
+          setShowSent(true);
+        }}>Show last sent context</button>}
         <button type="button" onClick={async () => {
           try {
             await navigator.clipboard.writeText(JSON.stringify(result.messages, null, 2));
@@ -300,7 +320,8 @@ export function ContextPreviewPage({ adventure, dispatch, contextResult, onBuild
           type="button"
           onClick={() => {
             setPreferLivePreview(false);
-            onBuildContext();
+            setShowSent(false);
+            void onBuildContext();
           }}
         >
           Rebuild Preview

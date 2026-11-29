@@ -1,4 +1,5 @@
 import { MEMORY_DEBUG_LOGGING } from "../config/debugLogging";
+import type { ResolveVectorCandidates } from "../retrieval/vectorService";
 import { parseOnePassMemory } from "../memory/onePassMemory";
 import { buildContext, extractInlineThoughts } from "../contextBuilder/contextBuilder";
 import { runContinuityCheck, scanForRiskyClaims } from "../continuityLint";
@@ -26,6 +27,7 @@ export interface MockableProviderResponse {
 }
 
 export interface RunTurnPipelineOptions {
+  resolveVectorCandidates?: ResolveVectorCandidates;
   adventure: Adventure;
   text: string;
   mode?: InputMode;
@@ -167,6 +169,13 @@ export async function applyProviderResponse({
   return { adventure: next, responseContent: finalContent, continuityCorrected };
 }
 
+export function beginVectorRetrieval(
+  resolver: ResolveVectorCandidates | undefined, adventure: Adventure, input?: string, mode?: InputMode,
+) {
+  try { return resolver?.(adventure, input, mode)?.catch(() => undefined); }
+  catch { return undefined; }
+}
+
 export async function runTurnPipeline({
   adventure,
   text,
@@ -180,6 +189,7 @@ export async function runTurnPipeline({
   providerCue,
   currentInputForContext,
   incrementTurn = true,
+  resolveVectorCandidates,
 }: RunTurnPipelineOptions): Promise<RunTurnPipelineResult> {
   let next = adventure;
   if (recordUserInput) {
@@ -194,8 +204,12 @@ export async function runTurnPipeline({
     next = applyRuntimeEngines(next, { source: "input", text });
   }
 
+  const vectorInput = currentInputForContext ?? (recordUserInput ? text : undefined);
+  const retrieval = beginVectorRetrieval(resolveVectorCandidates, next, vectorInput, mode);
+  const semanticRetrieval = retrieval ? await retrieval : undefined;
   const preProviderContext = buildContext(next, {
     providerConfig,
+    semanticRetrieval,
     skipThoughtCapture: mode === "comms",
     currentInput: currentInputForContext ?? (recordUserInput ? text : undefined),
     latestModelOutput: latestAssistantOutput(next),

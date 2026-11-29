@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { LocalModelSettings } from "./LocalModelSettings";
+import { VectorRetrievalSettings } from "../components/VectorRetrievalSettings";
+import type { useVectorRetrieval } from "../hooks/useVectorRetrieval";
 import { localProviderDefaults } from "../providers/providerConfig";
 import type {
   Adventure,
@@ -48,6 +50,7 @@ const fallbackThrottle: ProviderRequestThrottle = {
 };
 
 interface SettingsPageProps {
+  vectorRetrieval?: ReturnType<typeof useVectorRetrieval>;
   adventure?: Adventure;
   dispatch: (action: AdventureAction) => void;
   providerPresets: ProviderPreset[];
@@ -68,6 +71,7 @@ interface SettingsPageProps {
 }
 
 export function SettingsPage({
+  vectorRetrieval,
   adventure,
   dispatch,
   providerPresets,
@@ -183,6 +187,7 @@ export function SettingsPage({
       </div>
 
       <div className="settings-section-grid">
+        {vectorRetrieval && <VectorRetrievalSettings retrieval={vectorRetrieval} />}
 
         {/* ── Interface ─────────────────────────────── */}
         <article className="panel settings-card settings-interface-panel">

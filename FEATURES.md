@@ -113,6 +113,12 @@ Types: `character`, `location`, `lore`, `custom`. Character/Location are durable
 - Inclusion policies: `always`, `triggered`, `manual`, `systemSuggested`
 - `forceIncludeNextTurn` overrides trigger matching for one turn
 
+### Local Semantic Retrieval
+
+- Disabled by default. Settings installs the pinned INT8 MiniLM model and WASM runtime after an explicit click.
+- Enabled retrieval contributes eligible Story Card IDs to ordinary selection before context budgeting. Context Preview shows cosine scores, existing reasons, and final inclusion. Shadow mode shows matches with the baseline provider payload.
+- The device-local worker and index require no embedding API. Storage controls work without opening an adventure. See [Local Semantic Retrieval](docs/local-vector-retrieval.md).
+
 ### AI-assisted creation:
 - The Story Cards page accepts a freeform description of a character, place, faction, relationship, object, secret, or durable rule.
 - The AI compares the description with existing Story Cards and character entries.
