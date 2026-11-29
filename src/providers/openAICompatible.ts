@@ -213,13 +213,17 @@ async function sendOpenAIRequest(
   purpose: ApiCallPurpose = "otherBackground",
   allowRetry = true,
 ): Promise<ProviderResponse> {
-  if (config.connectionType === "local" || config.memoryReasoningControl || !isGlmReasoningModel(config) || isNativeDeepSeekProvider(config) || !allowRetry) {
+  const isOpenRouterDeepSeekFlashNarration = purpose === "narration"
+    && config.model === "deepseek/deepseek-v4.1-flash-1017"
+    && isOpenRouterProvider(config);
+  if (config.connectionType === "local" || config.memoryReasoningControl || isNativeDeepSeekProvider(config) || !allowRetry
+    || (!isGlmReasoningModel(config) && !isOpenRouterDeepSeekFlashNarration)) {
     const result = await sendOpenAIRequestOnce(endpoint, messages, config, 0, signal, responseFormat, thinking, purpose);
     if (result.content == null) throw new Error(`Provider returned no content. Body: ${result.rawText.slice(0, 300)}`);
     return { content: result.content, raw: result.raw, finishReason: result.finishReason, usage: result.usage };
   }
 
-  // GLM: reserve room for hidden reasoning, and retry once with more room if the reply
+  // Reserve room for hidden reasoning, and retry once with more room if the reply
   // still ran out of tokens before any visible text was written.
   const first = await sendOpenAIRequestOnce(endpoint, messages, config, GLM_REASONING_RESERVE_TOKENS, signal, responseFormat, thinking, purpose);
   if (first.content?.trim()) return { content: first.content, raw: first.raw, finishReason: first.finishReason, usage: first.usage };
@@ -230,6 +234,18 @@ async function sendOpenAIRequest(
   const retry = await sendOpenAIRequestOnce(endpoint, messages, config, GLM_RETRY_REASONING_RESERVE_TOKENS, signal, responseFormat, thinking, purpose);
   const usage = addUsage(first.usage, retry.usage);
   if (retry.content?.trim()) return { content: retry.content, raw: retry.raw, finishReason: retry.finishReason, usage };
+  if (isOpenRouterDeepSeekFlashNarration) {
+    const provider = (retry.raw as { provider?: unknown } | null)?.provider;
+    const providerDetail = typeof provider === "string" && provider.trim() ? " via " + provider : "";
+    const completionDetail = retry.usage ? ", completion tokens: " + retry.usage.completionTokens : "";
+    const reasoningDetail = retry.usage?.reasoningTokens === undefined ? "" : ", reasoning tokens: " + retry.usage.reasoningTokens;
+    throw new Error(
+      "Provider returned no content after retry. " + config.model + providerDetail +
+      " (finish reason: " + (retry.finishReason ?? "unknown") +
+      ", max_tokens: " + (config.maxOutputTokens + GLM_RETRY_REASONING_RESERVE_TOKENS) +
+      completionDetail + reasoningDetail + ").",
+    );
+  }
   throw new Error(
     `Provider returned no content. ${config.model} used its whole output budget on hidden reasoning ` +
       `(finish reason: ${retry.finishReason ?? "unknown"}, max_tokens: ${config.maxOutputTokens + GLM_RETRY_REASONING_RESERVE_TOKENS}). ` +

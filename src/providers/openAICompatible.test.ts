@@ -438,6 +438,75 @@ describe("sendOpenAICompatibleChatCompletion", () => {
     ).rejects.toThrow(/hidden reasoning/);
   });
 
+  const deepSeekFlashNarration = {
+    config: { ...config, baseUrl: "https://openrouter.ai/api/v1", model: "deepseek/deepseek-v4.1-flash-1017" },
+    messages: [{ role: "user" as const, content: "Continue." }],
+    purpose: "narration" as const,
+  };
+
+  it("retries OpenRouter DeepSeek Flash narration when the length-limited reply has no text", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      choices: [{ finish_reason: "stop", message: { content: "The rain stops." } }],
+      usage: { prompt_tokens: 100, completion_tokens: 900, total_tokens: 1000 },
+    })));
+    spy.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        choices: [{ finish_reason: "length", message: { content: "  " } }],
+        usage: { prompt_tokens: 100, completion_tokens: 2304, total_tokens: 2404 },
+      }),
+    } as Response);
+
+    const result = await sendOpenAICompatibleChatCompletion(deepSeekFlashNarration);
+
+    expect(spy).toHaveBeenCalledTimes(2);
+    const firstBody = JSON.parse(spy.mock.calls[0][1]?.body as string);
+    const retryBody = JSON.parse(spy.mock.calls[1][1]?.body as string);
+    expect(firstBody.max_tokens).toBe(2304);
+    expect(retryBody).toEqual({ ...firstBody, max_tokens: 8448 });
+    expect(result.content).toBe("The rain stops.");
+    expect(result.usage).toMatchObject({ promptTokens: 200, completionTokens: 3204, totalTokens: 3404 });
+  });
+
+  it("keeps partial OpenRouter DeepSeek Flash narration when the finish reason is length", async () => {
+    const spy = mockFetch(200, { choices: [{ finish_reason: "length", message: { content: "The rain" } }] });
+    const result = await sendOpenAICompatibleChatCompletion(deepSeekFlashNarration);
+    expect(result).toMatchObject({ content: "The rain", finishReason: "length" });
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { retry: false },
+    { purpose: "correction" as const },
+    { config: { ...deepSeekFlashNarration.config, model: "deepseek/deepseek-v4-flash" } },
+    { config: { ...deepSeekFlashNarration.config, baseUrl: "https://api.deepseek.com" } },
+  ])("keeps the standard budget and single request for narration overrides %j", async overrides => {
+    const spy = mockFetch(200, { choices: [{ finish_reason: "length", message: { content: null } }] });
+    await expect(sendOpenAICompatibleChatCompletion({ ...deepSeekFlashNarration, ...overrides }))
+      .rejects.toThrow("Provider returned no content");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(spy.mock.calls[0][1]?.body as string).max_tokens).toBe(256);
+  });
+
+  it("does not retry an empty OpenRouter DeepSeek Flash reply with another finish reason", async () => {
+    const spy = mockFetch(200, { choices: [{ finish_reason: "stop", message: { content: null } }] });
+    await expect(sendOpenAICompatibleChatCompletion(deepSeekFlashNarration)).rejects.toThrow("Provider returned no content");
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the provider and token usage when the OpenRouter DeepSeek Flash retry is empty", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({
+      provider: "Wafer",
+      choices: [{ finish_reason: "length", message: { content: null } }],
+      usage: { prompt_tokens: 100, completion_tokens: 8448, completion_tokens_details: { reasoning_tokens: 8448 } },
+    })));
+    await expect(sendOpenAICompatibleChatCompletion(deepSeekFlashNarration)).rejects.toThrow(
+      "deepseek/deepseek-v4.1-flash-1017 via Wafer (finish reason: length, max_tokens: 8448, completion tokens: 8448, reasoning tokens: 8448)",
+    );
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
   it("leaves native DeepSeek OpenAI-format requests unchanged", async () => {
     const spy = mockFetch(200, { choices: [{ finish_reason: "length", message: { content: "Partial" } }] });
     const result = await sendOpenAICompatibleChatCompletion({
