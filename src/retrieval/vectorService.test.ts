@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createDefaultAdventure, makeStoryCard } from "../state/defaults";
 import { modelStorage, deleteModelCache, downloadModel } from "./modelCache";
 import { deleteVectors, vectorStorage } from "./vectorStore";
@@ -15,7 +15,8 @@ class MockWorker {
   terminate = vi.fn();
 }
 
-afterEach(() => { vi.resetAllMocks(); });
+beforeEach(() => vi.stubGlobal("navigator", undefined));
+afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
 async function setup() {
   vi.mocked(modelStorage).mockResolvedValue({ installed: true, bytes: 45 });

@@ -95,8 +95,8 @@ export class VectorService {
           this.indexOnly = false;
           if (data === "clear") this.pausedIndex = true;
           this.release();
-          if (navigator.locks) void this.resumeAfterPeer();
-        } else if (data === "end" && !navigator.locks) {
+          if (globalThis.navigator?.locks) void this.resumeAfterPeer();
+        } else if (data === "end" && !globalThis.navigator?.locks) {
           void this.resumeAfterPeer();
         }
       };
@@ -116,7 +116,8 @@ export class VectorService {
 
   private async resumeAfterPeer() {
     const version = ++this.peerVersion;
-    if (navigator.locks) await navigator.locks.request(VECTOR_STORAGE_LOCK, { mode: "shared" }, () => undefined);
+    const locks = globalThis.navigator?.locks;
+    if (locks) await locks.request(VECTOR_STORAGE_LOCK, { mode: "shared" }, () => undefined);
     if (!this.alive || version !== this.peerVersion) return;
     await this.refreshStorage();
     this.peerManaging = false;
@@ -304,7 +305,8 @@ export class VectorService {
     this.channel?.postMessage(action ?? "start");
     try {
       const run = () => operation(controller.signal);
-      if (navigator.locks) await navigator.locks.request(VECTOR_STORAGE_LOCK, { signal: controller.signal }, run);
+      const locks = globalThis.navigator?.locks;
+      if (locks) await locks.request(VECTOR_STORAGE_LOCK, { signal: controller.signal }, run);
       else await run();
     } catch (error) {
       if (this.alive && !controller.signal.aborted) this.update({ error: String(error) });
