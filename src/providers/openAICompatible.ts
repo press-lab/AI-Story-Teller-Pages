@@ -171,6 +171,10 @@ export function resetProviderThrottleForTests(): void {
   recentRequestStarts = [];
 }
 
+function isOpenRouterDeepSeekFlash(config: ProviderConfig): boolean {
+  return config.model === "deepseek/deepseek-v4.1-flash-1017" && isOpenRouterProvider(config);
+}
+
 /**
  * Reasoning controls for the OpenAI-format body. Non-GLM models keep the plain `thinking`
  * passthrough. GLM on OpenRouter uses OpenRouter's `reasoning` field (it ignores `thinking`)
@@ -185,6 +189,9 @@ function openAIReasoningFields(
     ? { chat_template_kwargs: { enable_thinking: false } } : {};
   if (isGlmReasoningModel(config) && isOpenRouterProvider(config)) {
     return { reasoning: { effort: thinking === "enabled" ? "medium" : "low" } };
+  }
+  if (thinking === "disabled" && isOpenRouterDeepSeekFlash(config)) {
+    return { reasoning: { enabled: false } };
   }
   return thinking ? { thinking: { type: thinking } } : {};
 }
@@ -213,9 +220,7 @@ async function sendOpenAIRequest(
   purpose: ApiCallPurpose = "otherBackground",
   allowRetry = true,
 ): Promise<ProviderResponse> {
-  const isOpenRouterDeepSeekFlashNarration = purpose === "narration"
-    && config.model === "deepseek/deepseek-v4.1-flash-1017"
-    && isOpenRouterProvider(config);
+  const isOpenRouterDeepSeekFlashNarration = purpose === "narration" && isOpenRouterDeepSeekFlash(config);
   if (config.connectionType === "local" || config.memoryReasoningControl || isNativeDeepSeekProvider(config) || !allowRetry
     || (!isGlmReasoningModel(config) && !isOpenRouterDeepSeekFlashNarration)) {
     const result = await sendOpenAIRequestOnce(endpoint, messages, config, 0, signal, responseFormat, thinking, purpose);

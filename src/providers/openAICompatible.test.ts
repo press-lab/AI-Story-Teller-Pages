@@ -507,6 +507,18 @@ describe("sendOpenAICompatibleChatCompletion", () => {
     expect(spy).toHaveBeenCalledTimes(2);
   });
 
+  it("disables OpenRouter DeepSeek Flash reasoning for narration corrections", async () => {
+    const spy = mockFetch(200, { choices: [{ message: { content: "Corrected narration." } }] });
+    await sendOpenAICompatibleChatCompletion({
+      ...deepSeekFlashNarration, purpose: "correction", thinking: "disabled",
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(spy.mock.calls[0][1]?.body as string);
+    expect(body.reasoning).toEqual({ enabled: false });
+    expect(body.thinking).toBeUndefined();
+    expect(body.max_tokens).toBe(256);
+  });
+
   it("leaves native DeepSeek OpenAI-format requests unchanged", async () => {
     const spy = mockFetch(200, { choices: [{ finish_reason: "length", message: { content: "Partial" } }] });
     const result = await sendOpenAICompatibleChatCompletion({
