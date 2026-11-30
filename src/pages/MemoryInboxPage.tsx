@@ -1,4 +1,4 @@
-import { autonomousSubjectNames, isAutonomousLore } from "../memory/autonomousLore";
+import { autonomousSubjectNames, autonomousThoughtApprovalError, autonomousThoughtKey, autonomousThoughtPatch, resolveAutonomousThoughtBrain, isAutonomousLore } from "../memory/autonomousLore";
 import { RelationshipParticipants } from "./RelationshipParticipants";
 import { canonicalRelationshipIds, relationshipTitle, validateRelationshipIds, relationshipIdError, relationshipKey, relationshipMatches, relationshipProposalError } from "../memory/relationshipCards";
 import { PRIMARY_STORY_CARD_TYPES } from "../memory/storyCardArchitecture";
@@ -383,6 +383,12 @@ function ProposalCard({ adventure, proposal, dispatch, onUpdate, onRegenerate }:
   const [regenerationError, setRegenerationError] = useState<string>();
   const [regenerating, setRegenerating] = useState(false);
   const autonomous = isAutonomousLore(proposal.lore?.autonomous) ? proposal.lore.autonomous : undefined;
+  const thoughtOrigin = proposal.autonomousThoughtOrigin;
+  const thoughtEvent = thoughtOrigin && adventure.storyCards.find(card => card.id === thoughtOrigin.loreCardId);
+  const thoughtDestination = thoughtOrigin && resolveAutonomousThoughtBrain(adventure, thoughtOrigin.characterCardId);
+  const thoughtError = thoughtOrigin && isPending ? autonomousThoughtApprovalError(adventure, proposal) : undefined;
+  const thoughtText = thoughtOrigin ? Object.values(autonomousThoughtPatch(proposal)?.thoughts ?? {})[0] ?? "" : "";
+  const thoughtLabel = thoughtDestination?.brain ? "Append private thought" : "Create linked Brain and add thought";
   const isLore = proposal.proposedType === "storyCard" && (proposal.storyCardType === "lore" || adventure.storyCards.some(card => card.id === proposal.targetId && card.type === "lore"));
   const chronology = validateLoreChronology(adventure, proposal);
   const dateConflict = chronology.status === "conflict";
@@ -393,7 +399,13 @@ function ProposalCard({ adventure, proposal, dispatch, onUpdate, onRegenerate }:
     try { setRegenerationError(undefined); await onRegenerate(proposal.id, convertToLore); } catch (error) { setRegenerationError(error instanceof Error ? error.message : "Validation failed."); } finally { setRegenerating(false); }
   }
 
-  const contentEditor = <textarea
+  const contentEditor = thoughtOrigin ? <Field label="Private thought"><textarea rows={3}
+    value={thoughtText}
+    onChange={event => onUpdate(proposal, { content: JSON.stringify({ thoughts: {
+      [autonomousThoughtKey(thoughtOrigin.loreCardId, thoughtOrigin.characterCardId)]: event.target.value,
+    } }) })}
+    disabled={!isPending}
+  /></Field> : <textarea
     rows={5}
     value={proposal.content}
     onChange={(event) => onUpdate(proposal, { content: event.target.value })}
@@ -421,7 +433,7 @@ function ProposalCard({ adventure, proposal, dispatch, onUpdate, onRegenerate }:
           {proposal.suggestedTriggers.length > 0 && <span className="badge">{proposal.suggestedTriggers.length} keys</span>}
         </span>
         {proposal.manualDraft?.componentType !== "currentArcPlan" &&
-          <span className="search-snippet">{proposal.content || proposal.sourceText || "No proposed content yet."}</span>}
+          <span className="search-snippet">{(thoughtOrigin ? thoughtText : proposal.content) || proposal.sourceText || "No proposed content yet."}</span>}
       </summary>
 
       <div className="proposal-card-body">
@@ -434,11 +446,20 @@ function ProposalCard({ adventure, proposal, dispatch, onUpdate, onRegenerate }:
           <input
             value={proposal.title}
             onChange={(event) => onUpdate(proposal, { title: event.target.value })}
-            disabled={proposal.status === "approved"}
+            disabled={proposal.status === "approved" || Boolean(thoughtOrigin)}
           />
         </div>
         </div>
       {autonomous && <p>Originating subjects: {autonomousSubjectNames(adventure, autonomous).join(", ")}</p>}
+      {autonomous && isPending && Boolean(proposal.autonomousThoughtDrafts?.length) && <p>
+        Private thoughts on approval: {proposal.autonomousThoughtDrafts!.map(draft =>
+          adventure.storyCards.find(card => card.id === draft.characterCardId)?.title ?? "Missing Character Card").join(", ")}
+      </p>}
+      {thoughtOrigin && <section aria-label="Autonomous event evidence">
+        <p>Event: {thoughtEvent?.title ?? "Missing Autonomous Lore"} · Recipient: {thoughtDestination?.card?.title ?? proposal.title}</p>
+        <blockquote>{thoughtOrigin.eventEvidence}</blockquote>
+        {thoughtError && <p role="status">{thoughtError}</p>}
+      </section>}
       {!autonomous && proposal.storyCardReview && <>
         <Field label="Story Card destination"><select value={proposal.targetId ?? ""} disabled={proposal.status === "approved"}
           onChange={event => {
@@ -487,14 +508,14 @@ function ProposalCard({ adventure, proposal, dispatch, onUpdate, onRegenerate }:
         <div className="row">
           <button
             type="button"
-            className="manual-approval" disabled={proposal.status === "approved" || Boolean(relationshipError)}
+            className="manual-approval" disabled={proposal.status === "approved" || Boolean(relationshipError) || Boolean(thoughtOrigin && (!isPending || thoughtError))}
             onClick={() => dispatch({ type: "APPROVE_MEMORY_PROPOSAL", proposalId: proposal.id })}
           >
-            Approve
+            {thoughtOrigin && isPending ? thoughtLabel : "Approve"}
           </button>
           {isPending && (
             <>
-              {onRegenerate && !autonomous && !proposal.manualDraft && proposal.proposedType !== "currentArcStateUpdate" && (
+              {onRegenerate && !autonomous && !thoughtOrigin && !proposal.manualDraft && proposal.proposedType !== "currentArcStateUpdate" && (
                 <button type="button" disabled={regenerating} onClick={() => handleRegenerate()}>
                   {regenerating ? "…" : "Regenerate"}
                 </button>
@@ -517,10 +538,10 @@ function ProposalCard({ adventure, proposal, dispatch, onUpdate, onRegenerate }:
           )}
         </div>
 
-      {proposal.status !== "approved" && proposal.approvalFeedback && <p role="status">{proposal.approvalFeedback}</p>}
+      {(proposal.status !== "approved" || Boolean(autonomous && proposal.autonomousThoughtDrafts?.length)) && proposal.approvalFeedback && <p role="status">{proposal.approvalFeedback}</p>}
       {regenerationError && <p role="alert">{regenerationError}</p>}
       {isPending && (placementError || !sourceValid || dateConflict) && <p role="status">Review needed: {placementError || (dateConflict ? "Event date conflicts with source chronology." : "Source evidence or destination changed.")} See Review details below.</p>}
-      <details className="editor-tools-panel"><summary>Review details</summary>
+      {!thoughtOrigin && <><details className="editor-tools-panel"><summary>Review details</summary>
       {isPending && placementError && <p role="status">{placementError} You can still approve this draft manually.</p>}
       {isPending && !sourceValid && <p role="status">The source evidence or destination changed. Review the current draft; you can still approve it.</p>}
       {proposal.placementValidation && <p>{proposal.placementValidation.reason}</p>}
@@ -642,7 +663,7 @@ function ProposalCard({ adventure, proposal, dispatch, onUpdate, onRegenerate }:
             )}
           </div>
         )}
-      </details>
+      </details></>}
       </div>
     </details>
   );

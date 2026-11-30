@@ -5,7 +5,7 @@ import type { RelationshipMetadata, Adventure, ComponentType, SinglePassMemoryBa
 import type { PreparedSinglePassMemoryBatch } from "./singlePassMemory";
 import type { LooseMemoryOperation, LooseMemoryParseResult } from "./looseMemoryParser";
 import { singlePassCharacterCard, normalizeSinglePassFinding } from "./singlePassMemory";
-import { eligibleAutonomousSubjects } from "./autonomousLore";
+import { eligibleAutonomousSubjects, parseAutonomousThoughtDrafts } from "./autonomousLore";
 import { validateSinglePassFinding, validateSinglePassSource } from "./singlePassMemoryValidation";
 import { safeLoreAppendTarget, storyCardTargets } from "./storyCardSuggestions";
 import { matchingStoryCardEntities, characterParticipants } from "./storyCardEntities";
@@ -217,7 +217,8 @@ export function routeLooseMemoryOperations(a: Adventure, batch: PreparedSinglePa
       rejected: [], diagnostics: [], parsedCount: ops.length, routedCount: 0, suppressedIndexes: [] };
     const source = resolveLooseSource(a, batch, alias);
     for (const diagnostic of parsed.diagnostics.filter(d => d.sourceAlias === alias || !d.sourceAlias)) {
-      if (diagnostic.ordinal !== undefined && diagnostic.sourceAlias === alias) result.rejected.push({ index: diagnostic.ordinal, reason: diagnostic.reason });
+      if (diagnostic.advisory) result.diagnostics!.push({ index: diagnostic.ordinal ?? -1, reason: diagnostic.reason });
+      else if (diagnostic.ordinal !== undefined && diagnostic.sourceAlias === alias) result.rejected.push({ index: diagnostic.ordinal, reason: diagnostic.reason });
       else result.diagnostics!.push({ index: -1, reason: diagnostic.reason });
     }
     for (const op of ops) {
@@ -245,6 +246,12 @@ export function routeLooseMemoryOperations(a: Adventure, batch: PreparedSinglePa
           reject("Duplicate autonomous development for a subject in this evaluation.");
           continue;
         }
+        const rawThoughts = op.autonomous.thoughts ?? [];
+        const thoughtDrafts = parseAutonomousThoughtDrafts(a, rawThoughts, checkpoint.autonomousCharacters,
+          op.content, op.autonomous.knownTo);
+        if (thoughtDrafts.length !== rawThoughts.length) result.diagnostics!.push({
+          index: op.ordinal, reason: "Ignored invalid, unsupported, or duplicate autonomous thought drafts.",
+        });
         const finding: SinglePassMemoryFinding = {
           kind: "storyCard", storyCardType: "lore", targetId: null, operation: "create",
           title: op.subject, content: op.content, reason: "Authorized autonomous world development.",
@@ -253,6 +260,7 @@ export function routeLooseMemoryOperations(a: Adventure, batch: PreparedSinglePa
           participants: characterParticipants(a.storyCards, op.content),
           autonomous: {
             knownTo: op.autonomous.knownTo,
+            ...(thoughtDrafts.length ? { thoughtDrafts } : {}),
             provenance: { origin: "autonomous", subjectCardIds: ids, generationSourceId: manifest.sourceId,
               generationSourceRevision: checkpoint.sourceRevision, generationBatchId: batch.batchId },
           },

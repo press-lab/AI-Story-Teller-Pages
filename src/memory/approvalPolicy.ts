@@ -1,3 +1,4 @@
+import { resolveAutonomousThoughtBrain } from "./autonomousLore";
 import { eligibleArc } from "./currentArc";
 import type { Adventure, MemoryAutoApproveSettings, MemoryProposal } from "../types/adventure";
 import { cardMatchesName } from "../state/defaults";
@@ -24,6 +25,8 @@ export function getApprovalCategory(adventure: Adventure, proposal: MemoryPropos
     return storyCardApprovalCategory(target ? target.type : proposal.storyCardType);
   }
   if (proposal.proposedType === "brainUpdate") {
+    if (proposal.autonomousThoughtOrigin)
+      return resolveAutonomousThoughtBrain(adventure, proposal.autonomousThoughtOrigin.characterCardId).automatic ? "brainUpdate" : undefined;
     const brain = adventure.brains.find(b => b.id === proposal.targetId)
       ?? adventure.brains.find(b => b.characterName === proposal.title);
     if (brain) return "brainUpdate";

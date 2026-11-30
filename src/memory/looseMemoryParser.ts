@@ -15,13 +15,13 @@ export interface LooseMemoryOperation {
   explicitUpdate: boolean;
   relationshipParticipants?: string[];
   enduringReason?: string;
-  autonomous?: { subjectAliases: string[]; knownTo: string[] };
+  autonomous?: { subjectAliases: string[]; knownTo: string[]; thoughts?: unknown[] };
   loreAppend?: { destination: string; reason: string };
 }
 export interface LooseMemoryParseResult {
   operations: LooseMemoryOperation[];
   evaluatedSources: string[];
-  diagnostics: Array<{ sourceAlias?: string; ordinal?: number; reason: string }>;
+  diagnostics: Array<{ sourceAlias?: string; ordinal?: number; reason: string; advisory?: boolean }>;
   incompleteSources: string[];
 }
 type Label = Pick<LooseMemoryOperation, "category" | "subtype">;
@@ -151,18 +151,28 @@ export function parseLooseMemoryOperations(text: string, allowedSourceAliases: r
     content = cleanEdge(content);
     if (h.label.subtype === "autonomousLore" || h.label.subtype === "invalidAutonomousLore") {
       const fields = content.split("||").map(field => field.trim());
-      const [event, aliases, knowledge] = fields;
+      const [event, aliases, knowledge, ...thoughtFields] = fields;
       const subjectAliases = aliases?.split("+").map(alias => alias.trim().toUpperCase()) ?? [];
       const knownTo = knowledge === "NONE" ? [] : knowledge?.split(";").map(name => name.trim()) ?? [];
-      if (h.label.subtype !== "autonomousLore" || h.creation || h.update || !h.subject || fields.length !== 3 || !event || !knowledge
+      if (h.label.subtype !== "autonomousLore" || h.creation || h.update || !h.subject || fields.length < 3 || !event || !knowledge
         || !subjectAliases.length || subjectAliases.some(alias => !/^A[1-9]\d*$/.test(alias))
         || new Set(subjectAliases).size !== subjectAliases.length
         || knownTo.some(name => !name || /^NONE$/i.test(name) || /[|\r\n]/.test(name))) {
         reject("Malformed autonomous operation: expected a new event, distinct source aliases and knowledge holders.", pendingSource, index);
         return;
       }
+      let thoughts: unknown[] = [];
+      if (thoughtFields.length) {
+        try {
+          const parsed: unknown = JSON.parse(thoughtFields.join("||"));
+          if (!Array.isArray(parsed)) throw new Error("Expected an array.");
+          thoughts = parsed;
+        } catch {
+          result.diagnostics.push({ sourceAlias: pendingSource, ordinal: index, advisory: true, reason: "Ignored malformed autonomous thought array." });
+        }
+      }
       result.operations.push({ sourceAlias: pendingSource, ...h.label, subject: h.subject, content: event, ordinal: index,
-        explicitCreation: false, explicitUpdate: false, autonomous: { subjectAliases, knownTo: [...new Set(knownTo)] } });
+        explicitCreation: false, explicitUpdate: false, autonomous: { subjectAliases, knownTo: [...new Set(knownTo)], ...(thoughts.length ? { thoughts } : {}) } });
       evaluated.add(pendingSource);
       return;
     }

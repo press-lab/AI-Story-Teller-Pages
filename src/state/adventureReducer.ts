@@ -12,7 +12,9 @@ import { storyCardAutoApprovalBlockers } from "../memory/storyCardAutoApproval";
 import { isLoreProposal } from "../memory/validateLoreChronology";
 import { MEMORY_DEBUG_LOGGING } from "../config/debugLogging";
 import { compactCompletedEvaluationWithoutDebug, pruneDebugHistory, compactHistoricalEvaluation, compactHistoricalProposal, eligibleHistory } from "../memory/memoryHistory";
-import { autonomousProposalError } from "../memory/autonomousLore";
+import { applyAIMemoryUpdate } from "../memory/applyAIMemoryUpdate";
+import { autonomousEventFingerprint, autonomousProposalError, autonomousThoughtApprovalError, autonomousThoughtKey,
+  autonomousThoughtPatch, resolveAutonomousThoughtBrain, validAutonomousThoughtDraft } from "../memory/autonomousLore";
 import { singlePassReferenceState } from "../memory/singlePassMemory";
 import { singlePassSourceError, validateSinglePassSource, toSinglePassProposal } from "../memory/singlePassMemoryValidation";
 import { reconcileBrainBatchState } from "../memory/brainBatchRecovery";
@@ -47,7 +49,7 @@ import type {
   StoryCard,
   TriggerRule,
 } from "../types/adventure";
-import { cardMatchesName, defaultNextTurnNote, makeComponent, makeStoryCard } from "./defaults";
+import { cardMatchesName, defaultNextTurnNote, makeBrain, makeComponent, makeStoryCard } from "./defaults";
 import { createId, nowIso } from "../utils/id";
 import { generatedStoryCardTriggers, resolveMemoryTarget, sanitizeStoryCardTriggers } from "../memory/resolveMemoryTarget";
 import {
@@ -587,6 +589,8 @@ function normalizedReplacementContent(content: string): string {
 
 function autonomousEditChangesOrigin(proposal: MemoryProposal, patch?: Partial<MemoryProposal>): boolean {
   if (!patch) return false;
+  if (proposal.autonomousThoughtOrigin) return Object.keys(patch).some(key => key !== "content");
+  if (["autonomousThoughtOrigin", "autonomousThoughtDrafts", "autonomousThoughtEventFingerprint"].some(key => Object.hasOwn(patch, key))) return true;
   if (!proposal.lore?.autonomous) return patch.lore?.autonomous !== undefined;
   return ["proposedType", "storyCardType", "cardOperation", "targetId", "appendContent", "sourceTurnId", "sourceText",
     "evaluationSource", "userInitiated", "manualDraft", "eventMemory"].some(key =>
@@ -1786,6 +1790,8 @@ function reduceAdventure(state: Adventure, action: AdventureAction): Adventure {
         },
       });
     case "ADD_MEMORY_PROPOSAL": {
+      // A private reaction is released only by successful approval of its parent event.
+      if (action.proposal.autonomousThoughtOrigin) return state;
       let clean = sanitizeProposal(routedProposal(state, action.proposal));
       const suppressed = (reason: string, proposalId?: string) => !MEMORY_DEBUG_LOGGING ? state : adventureReducer(state, { type: "RECORD_MEMORY_DIAGNOSTIC", entry: {
         id: createId("decision"), sourceId: action.proposal.sourceTurnId ?? "unknown", createdAt: nowIso(),
@@ -1967,6 +1973,33 @@ function reduceAdventure(state: Adventure, action: AdventureAction): Adventure {
     case "APPROVE_MEMORY_PROPOSAL": {
       const existing = state.activeState.memoryProposals.find((proposal) => proposal.id === action.proposalId);
       if (!existing || existing.status === "approved") return state;
+      if (existing.autonomousThoughtOrigin) {
+        if (existing.status !== "pending" || autonomousEditChangesOrigin(existing, action.editedProposal)) return state;
+        const proposal = proposalWithEdits(existing, action.editedProposal);
+        const origin = existing.autonomousThoughtOrigin;
+        const destination = resolveAutonomousThoughtBrain(state, origin.characterCardId);
+        if (action.automatic && (!destination.automatic || !shouldAutoApprove(state, proposal))) return state;
+        const error = autonomousThoughtApprovalError(state, proposal);
+        const patch = autonomousThoughtPatch(proposal);
+        if (error || !patch || !destination.card) return action.automatic ? state : touchAdventure(state, {
+          activeState: { ...state.activeState, memoryProposals: updateById(state.activeState.memoryProposals, existing.id,
+            entry => ({ ...entry, approvalFeedback: error ?? "Invalid private thought." })) },
+        });
+        const brain = destination.brain ?? makeBrain({ characterName: destination.card.title, linkedStoryCardId: destination.card.id,
+          triggers: [...new Set([destination.card.title, ...destination.card.keys])], source: "generated" });
+        const key = autonomousThoughtKey(origin.loreCardId, origin.characterCardId);
+        const turn = state.messages.find(message => message.id === proposal.sourceTurnId)?.memoryEvaluation?.turn ?? state.activeState.turn;
+        patch.thoughts[key] = turn + " → " + patch.thoughts[key].trim();
+        const prepared = destination.brain ? state : { ...state, brains: [...state.brains, brain] };
+        const update = applyAIMemoryUpdate(prepared, [{ type: "brainPatch", brainId: brain.id, patch, mode: "append",
+          turn: state.activeState.turn, preview: JSON.stringify(patch) }]);
+        const actionToApply = update.actions[0];
+        if (!actionToApply) return state;
+        const updated = adventureReducer(prepared, actionToApply);
+        return touchAdventure(updated, { activeState: { ...updated.activeState,
+          memoryProposals: updateById(updated.activeState.memoryProposals, existing.id,
+            () => updateMemoryProposal(proposal, { status: "approved", approvalFeedback: "Approved — private thought saved." })) } });
+      }
       // Reviewers can approve the displayed draft after edits or regeneration.
       // Background approvals still require matching source evidence and placement.
       if (action.automatic && existing.manualDraft) return state;
@@ -2090,15 +2123,46 @@ function reduceAdventure(state: Adventure, action: AdventureAction): Adventure {
       if (approved.lore?.autonomous && !applied.storyCards) return fail("the autonomous Lore card could not be created.");
       approved.approvalFeedback = Object.entries(applied).some(([key, value]) => JSON.stringify(state[key as keyof Adventure]) !== JSON.stringify(value))
         ? "Approved — memory updated." : "Approved — no new memory content.";
-      return touchAdventure(state, {
+      const event = approved.lore?.autonomous && approved.autonomousThoughtDrafts?.length
+        ? applied.storyCards?.find(card => !state.storyCards.some(previous => previous.id === card.id))
+        : undefined;
+      const children: MemoryProposal[] = [];
+      if (event) {
+        const knownTo = event.lore?.knownTo ?? [];
+        const edited = approved.autonomousThoughtEventFingerprint !== autonomousEventFingerprint(approved.content, knownTo);
+        const eventFingerprint = autonomousEventFingerprint(event.content, knownTo);
+        const seen = new Set(state.activeState.memoryProposals.flatMap(proposal => {
+          const origin = proposal.autonomousThoughtOrigin;
+          return origin?.loreCardId === event.id ? [origin.characterCardId] : [];
+        }));
+        if (!edited) for (const draft of approved.autonomousThoughtDrafts!) {
+          if (!validAutonomousThoughtDraft(state, draft, event.content, knownTo) || seen.has(draft.characterCardId)) continue;
+          seen.add(draft.characterCardId);
+          const card = state.storyCards.find(card => card.id === draft.characterCardId)!;
+          const key = autonomousThoughtKey(event.id, card.id);
+          children.push({
+            id: createId("proposal"), title: card.title, content: JSON.stringify({ thoughts: { [key]: draft.thought } }),
+            confidence: approved.confidence, proposedType: "brainUpdate", brainUpdateMode: "append", status: "pending", createdAt: nowIso(), updatedAt: nowIso(),
+            sourceTurnId: approved.sourceTurnId, sourceText: draft.eventEvidence, suggestedTriggers: [],
+            rationale: "Private reaction to an approved autonomous Lore event.",
+            autonomousThoughtOrigin: { loreCardId: event.id, characterCardId: card.id, eventFingerprint,
+              basis: draft.basis, eventEvidence: draft.eventEvidence },
+          });
+        }
+        const skipped = approved.autonomousThoughtDrafts!.length - children.length;
+        if (skipped) approved.approvalFeedback += edited
+          ? " Private drafts were skipped because the event text or knowledge changed."
+          : " Some private drafts no longer matched the event or recipient.";
+      }
+      let next = touchAdventure(state, {
         ...applied,
         activeState: {
           ...state.activeState,
-          memoryProposals: [
-            ...state.activeState.memoryProposals.map((entry) => (entry.id === action.proposalId ? approved : entry)),
-          ],
+          memoryProposals: [...children, ...state.activeState.memoryProposals.map(entry => entry.id === action.proposalId ? approved : entry)],
         },
       });
+      for (const child of children) next = adventureReducer(next, { type: "APPROVE_MEMORY_PROPOSAL", proposalId: child.id, automatic: true });
+      return next;
     }
     case "REJECT_MEMORY_PROPOSAL":
       return touchAdventure(state, {

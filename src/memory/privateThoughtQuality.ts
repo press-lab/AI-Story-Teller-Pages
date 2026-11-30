@@ -6,10 +6,10 @@ const key = (text: string) => thoughtText(text).normalize("NFKC").toLocaleLowerC
 
 /** Quality suppression only. Evidence/eligibility and patch safety are checked separately.
  * A short quotation inside a substantial private interpretation is allowed. */
-export function privateThoughtQualityReason(patch: BrainPatch, evidence: readonly string[], brain: BrainEntry): string | undefined {
+export function privateThoughtQualityReason(patch: BrainPatch, evidence: readonly string[], brain?: BrainEntry): string | undefined {
   const values = Object.values(patch).flatMap(v => typeof v === "string" ? [v] : Object.values(v ?? {}).filter((s): s is string => typeof s === "string"));
-  const prior = [brain.currentState, brain.relationshipPressure, brain.emotionalInterpretation, brain.recentDevelopments, brain.notes,
-    ...Object.values(brain.thoughts), ...Object.values(brain.archivedThoughts)].map(key).filter(Boolean);
+  const prior = (brain ? [brain.currentState, brain.relationshipPressure, brain.emotionalInterpretation, brain.recentDevelopments, brain.notes,
+    ...Object.values(brain.thoughts), ...Object.values(brain.archivedThoughts)] : []).map(key).filter(Boolean);
   const quotes = evidence.flatMap(text => [...text.matchAll(/[“"]([^”"\n]+)[”"]|(?:^|\s)'([^'\n]+)'(?=\s|[.,!?]|$)/g)].map(m => key(m[1] ?? m[2])));
   const sources = evidence.map(key);
   const reasons = values.map(value => {

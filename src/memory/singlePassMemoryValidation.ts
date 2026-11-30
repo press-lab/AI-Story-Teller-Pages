@@ -1,4 +1,4 @@
-import { autonomousSubjectSnapshot, isEligibleAutonomousSubject } from "./autonomousLore";
+import { autonomousEventFingerprint, autonomousSubjectSnapshot, isEligibleAutonomousSubject, validAutonomousThoughtDraft } from "./autonomousLore";
 import { arcReferenceState, eligibleArc } from "./currentArc";
 import { relationshipMatches, relationshipProposalError, validateRelationshipIds } from "./relationshipCards";
 import { originalLoreEvidence, routeDatedLoreProposal } from "./datedLoreRouting";
@@ -116,7 +116,19 @@ export function toSinglePassProposal(a: Adventure, sourceId: string, checkpoint:
       lore: f.autonomous ? { status: f.eventStatus ?? "unresolved", sourceMessageIds: [],
         knownTo: f.autonomous.knownTo, autonomous: f.autonomous.provenance }
         : f.storyCardType === "lore" ? { ...p.lore, status: f.eventStatus!, sourceMessageIds: ids } : undefined };
-    if (f.autonomous) p = { ...p, sourceText: checkpoint.sourceContent, userInitiated: false, status: "pending" };
+    if (f.autonomous) {
+      const recipients = new Set(Object.values(checkpoint.autonomousCharacters ?? {}));
+      const seen = new Set<string>();
+      const drafts = (f.autonomous.thoughtDrafts ?? []).filter(draft => {
+        if (!validAutonomousThoughtDraft(a, draft, p.content, f.autonomous!.knownTo)
+          || !recipients.has(draft.characterCardId) || seen.has(draft.characterCardId)) return false;
+        seen.add(draft.characterCardId);
+        return true;
+      });
+      p = { ...p, sourceText: checkpoint.sourceContent, userInitiated: false, status: "pending",
+        ...(drafts.length ? { autonomousThoughtDrafts: drafts,
+          autonomousThoughtEventFingerprint: autonomousEventFingerprint(p.content, p.lore?.knownTo) } : {}) };
+    }
     if (p.storyCardReview) p.storyCardReview = { ...p.storyCardReview, candidateOnly: f.candidateOnly, operation: f.operation === "append" ? "update" : "create",
       targetCandidates: choices,
       additionalSources: checkpoint.evidence.filter(m => ids.includes(m.id) && m.id !== sourceId) };

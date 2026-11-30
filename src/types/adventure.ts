@@ -119,7 +119,7 @@ export interface MemoryGroupWork {
 }
 export type MemoryPipelineMode = "singlePass" | "legacy";
 export interface SinglePassMemoryFinding {
-  autonomous?: { provenance: AutonomousLoreProvenance; knownTo: string[] };
+  autonomous?: { provenance: AutonomousLoreProvenance; knownTo: string[]; thoughtDrafts?: AutonomousThoughtDraft[] };
   kind: "storyCard" | "brain" | "currentArcState" | "plotEssentials" | "activePressure" | "immediateMomentum";
   targetId: string | null;
   title: string;
@@ -163,6 +163,8 @@ export interface AutonomousSubjectAuthorization {
 
 export interface SinglePassMemoryCheckpoint {
   autonomousSubjects?: AutonomousSubjectAuthorization[];
+  autonomousCharacters?: Record<string, string>;
+  autonomousCharactersOmitted?: number;
   batchId: string;
   sourceContent: string;
   sourceRevision?: string;
@@ -334,6 +336,21 @@ export interface StoryClock {
 }
 export interface RelationshipMetadata {
   characterIds: string[];
+}
+
+export interface AutonomousThoughtDraft {
+  characterCardId: string;
+  basis: "participated" | "witnessed" | "was_told" | "experienced_consequence";
+  eventEvidence: string;
+  thought: string;
+}
+
+export interface AutonomousThoughtOrigin {
+  loreCardId: string;
+  characterCardId: string;
+  eventFingerprint: string;
+  basis: AutonomousThoughtDraft["basis"];
+  eventEvidence: string;
 }
 
 export interface AutonomousLoreProvenance {
@@ -714,6 +731,9 @@ export interface MemoryPlacementValidation {
 }
 
 export interface MemoryProposal {
+  autonomousThoughtDrafts?: AutonomousThoughtDraft[];
+  autonomousThoughtEventFingerprint?: string;
+  autonomousThoughtOrigin?: AutonomousThoughtOrigin;
   /** Explicit authoring only; never inferred from an automatic model response. */
   manualDraft?: {
     componentType?: DraftComponentType;

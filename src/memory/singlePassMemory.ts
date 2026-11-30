@@ -4,7 +4,7 @@ import { snapshotFingerprint } from "../utils/snapshotFingerprint";
 import type { Adventure, BrainEntry, ChatMessage, ProviderConfig, SinglePassMemoryBatchResult, SinglePassMemoryCheckpoint, SinglePassMemoryFinding, SinglePassMemorySourceResult } from "../types/adventure";
 import { assessmentInputs, assessmentSourceState, memoryDecisionState } from "./memoryAssessment";
 import { buildMemoryAssessmentConditions } from "../triggers/semanticEngine";
-import { autonomousReferences, isAutonomousLore } from "./autonomousLore";
+import { autonomousCharacterReferences, autonomousReferences, isAutonomousLore } from "./autonomousLore";
 import { memoryEvidenceWindow, storyMemoryMessages } from "./memoryEvidenceWindow";
 import { memoryBatchProvider, sendMemoryCompletion } from "../providers/memoryCompletion";
 import { generatedStoryCardTriggers } from "./resolveMemoryTarget";
@@ -61,7 +61,7 @@ export function singlePassReferenceState(a: Adventure, sourceId: string, withAut
     snapshot.brains.filter(b => conditions.brains.some(c => c.id === `brain:${b.id}`)).map(b => {
       const card = singlePassCharacterCard(snapshot, b);
       return card ? { brainId: b.id, id: card.id, title: card.title, keys: card.keys, content: card.content } : { brainId: b.id };
-    }), ...(withAutonomousAuthorization ? [autonomousReferences(a, sourceId), a.memoryAutoApprove.autonomousLoreStoryCard === true] : [])]));
+    }), ...(withAutonomousAuthorization ? [autonomousReferences(a, sourceId), autonomousCharacterReferences(a), a.memoryAutoApprove.autonomousLoreStoryCard === true] : [])]));
 }
 export interface PreparedSinglePassMemoryBatch {
   batchId: string;
@@ -72,6 +72,7 @@ export interface PreparedSinglePassMemoryBatch {
     characters?: Record<string, { id: string; reference: number }>;
     relationships?: Record<string, { id: string; reference: number }>;
     lore?: Record<string, { id: string; reference: number }>;
+    autonomousCharacters?: Record<string, { id: string; reference: number }>;
     autonomousSubjects?: Record<string, { id: string; reference: number }>;
     brains: Record<string, { id: string; reference: number; type: "brain" }>;
     plot: Record<string, { id: string; reference: number; type: string }> }>;
@@ -131,10 +132,16 @@ export async function prepareSinglePassMemoryBatch(a: Adventure, ids: readonly s
     const autonomousSubjects = autonomous.length ? Object.fromEntries(autonomous.map(({ authorization, reference }) =>
       [authorization.alias, { id: authorization.cardId, reference: pool(reference) }])) : undefined;
 
+    const participants = autonomousSubjects ? autonomousCharacterReferences(a) : undefined;
+    const autonomousCharacters = participants && Object.fromEntries(participants.characters.map((card, i) =>
+      ["C" + (i + 1), { id: card.id, reference: pool(card) }]));
+
     // Keep source evidence; retain only the digest of the reference/control guard.
     checkpoints.push({ sourceId: source.id, checkpoint: { batchId, sourceContent: source.content, sourceRevision: source.memoryEvaluation?.revision,
       evidence: inputs.evidence.map(({ id, content }) => ({ id, content })), referenceState: singlePassReferenceState(a, source.id, Boolean(autonomousSubjects)),
       ...(autonomousSubjects ? { autonomousSubjects: autonomous.map(({ authorization }) => authorization) } : {}), arcReference: arcReferenceState(a),
+      ...(autonomousCharacters ? { autonomousCharacters: Object.fromEntries(Object.entries(autonomousCharacters).map(([alias, entry]) => [alias, entry.id])) } : {}),
+      ...(participants?.omitted ? { autonomousCharactersOmitted: participants.omitted } : {}),
       status: "running", findings: [], dispositions: [], acceptedCount: 0, rejectedCount: 0, suppressedCount: 0, reviewCount: 0 } });
     const lore = Object.fromEntries(sameDayLoreCards(a, source.id).map((card, i) => [`L${i + 1}`, {
       id: card.id, reference: pool({ title: card.title, day: card.lore?.occurredAt,
@@ -145,14 +152,15 @@ export async function prepareSinglePassMemoryBatch(a: Adventure, ids: readonly s
     const relationships = Object.fromEntries(relationRefs.relationships.map((card, index) => ["R" + (index + 1), { id: card.id, reference: pool(card) }]));
     outputAliases[`S${sources.length + 1}`] = {
       sourceId: source.id, sourceTurn: source.memoryEvaluation!.turn, lore, characters, relationships,
-      ...(autonomousSubjects ? { autonomousSubjects } : {}),
+      ...(autonomousSubjects ? { autonomousSubjects, autonomousCharacters } : {}),
       evidence: Object.fromEntries(inputs.evidence.map((e, i) => [`E${i + 1}`, { id: e.id, reference: pool(e) }])),
       cards: Object.fromEntries(inputs.currentCards.map((c, i) => [`C${i + 1}`, { id: c.id, reference: pool(c), type: c.type, memoryMode: c.memoryMode }])),
       brains: Object.fromEntries(brains.map((b, i) => [`B${i + 1}`, { id: b.id, reference: pool(b), type: "brain" as const }])),
       plot: Object.fromEntries(plot.map((p, i) => [`P${i + 1}`, { id: p.id, reference: pool({ ...p, title: snapshot.components.find(c => c.id === p.id)?.title }), type: p.type }])),
     };
     sources.push({ sourceId: source.id, conditions, sameDayLore: lore,
-      ...(autonomousSubjects ? { autonomousSubjects } : {}),
+      ...(autonomousSubjects ? { autonomousSubjects, autonomousCharacters } : {}),
+      ...(participants?.omitted ? { autonomousCharactersOmitted: participants.omitted } : {}),
       consideredRelationshipsNotCanon: relationRefs.coverage.map(pool),
       ...(arc ? { arcPlan: pool({ type: arc.plan.type, content: arc.plan.content, readOnly: true }) } : {}),
       evidence: inputs.evidence.map(pool), canon: inputs.canon.map(entry => {
@@ -286,7 +294,9 @@ Pending, rejected, and ignored suggestions are not world history. Do not build s
 
 Use one concise standalone Lore operation per meaningful new event. Use no more than one operation per autonomous subject in the current evaluation. A single event may involve multiple authorized subjects.
 
-An autonomous development is a new Lore event. Do not use it to update a Character, Relationship, Location, Object, Custom Story Card, Brain, Component, or Current Arc.
+An autonomous development is a new Lore event. It can carry private thoughts in an optional fourth field on the same operation.
+Use a JSON array: [{"character":"C1","basis":"was_told","evidence":"exact excerpt from the event","thought":"First-person private reaction."}]
+Use only C aliases in autonomousCharacters. Draft one short thought for each listed character who participated, witnessed it, was told, or directly experienced a consequence and became aware of it. Use basis participated, witnessed, was_told, or experienced_consequence. Name them among the knowledge holders and show the awareness in the event text. Use the exact excerpt showing that awareness. Thought text must add a private interpretation, intention, or belief grounded in what they personally know. Someone affected without knowing gets no thought. Do not send these thoughts as standalone Brain operations. Omit the fourth field when nobody qualifies.
 
 Return autonomous developments using this exact format:
 
@@ -362,7 +372,8 @@ export function singlePassFindingSchemaError(v: unknown): string | undefined {
   if (!object(v) || Object.keys(v).some(key => !["kind", "targetId", "title", "content", "brainPatch", "reason", "evidenceQuotes", "candidateOnly", "storyCardType", "operation", "memoryMode", "eventStatus", "suggestedTriggers", "participants", "identityChange", "destinationCandidates", "loreContinuation", "relationship", "autonomous"].includes(key)) || !["storyCard", "brain", "plotEssentials", "activePressure", "immediateMomentum", "currentArcState"].includes(String(v.kind))
     || !(v.targetId === null || nonempty(v.targetId)) || !nonempty(v.title) || !nonempty(v.reason) || typeof v.candidateOnly !== "boolean"
     || !Array.isArray(v.evidenceQuotes) || (!v.evidenceQuotes.length && v.autonomous === undefined) || v.evidenceQuotes.some(q => !object(q) || !nonempty(q.messageId) || !nonempty(q.quote))) return "Missing or invalid required finding fields.";
-  if (v.autonomous !== undefined && (!object(v.autonomous) || Object.keys(v.autonomous).length !== 2
+  if (v.autonomous !== undefined && (!object(v.autonomous) || Object.keys(v.autonomous).some(key => !["provenance", "knownTo", "thoughtDrafts"].includes(key))
+    || (v.autonomous.thoughtDrafts !== undefined && !Array.isArray(v.autonomous.thoughtDrafts))
     || !isAutonomousLore(v.autonomous.provenance) || !Array.isArray(v.autonomous.knownTo) || !v.autonomous.knownTo.every(nonempty)
     || v.kind !== "storyCard" || v.storyCardType !== "lore" || v.operation !== "create" || v.targetId !== null
     || v.evidenceQuotes.length !== 0 || v.loreContinuation !== undefined || v.identityChange !== undefined))
