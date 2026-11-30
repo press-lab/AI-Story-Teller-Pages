@@ -423,7 +423,7 @@ export function SettingsPage({
             <NumberInput min={0} max={100} value={globalAdventureSettings.memoryDetectionSettings.everyNTurns}
               onChange={everyNTurns => updateMemoryDetection({ everyNTurns: Math.max(0, Math.min(100, Math.floor(everyNTurns))) })} />
           </Field>
-          <p className="muted">0: Manual evaluation only. 1: Every story turn is eligible. Higher values: AIST starts an evaluation check at the selected turn interval. AIST can process several saved turns in one batch. An evaluation does not guarantee a memory update.</p>
+          <p className="muted">0: Manual evaluation only. 1: Evaluate the previous saved scene on every story request. Higher values evaluate that scene on the selected turn interval.</p>
           <p className="muted">This setting applies to Components, Story Cards, and Brains. Each memory type has separate eligibility rules. Approval settings determine when an update becomes active memory.</p>
         </article>
         {/* ── Context Budget (advanced) ─────────────── */}
@@ -599,13 +599,7 @@ export function SettingsPage({
         {advanced && (
           <article className="panel settings-card">
             <h3>Memory Detection</h3>
-            <p className="muted">Single pass uses one paid extraction per batch of up to three narrator sources. Validation is local. No automatic paid repair or retry runs. Legacy mode can make several requests per source. Loading an adventure makes no memory requests.</p>
-            <Field label="Automatic memory pipeline">
-              <select value={globalAdventureSettings.memoryDetectionSettings.pipeline ?? "singlePass"}
-                onChange={e => updateMemoryDetection({ pipeline: e.target.value as "singlePass" | "legacy" })}>
-                <option value="singlePass">Single pass (default)</option><option value="legacy">Legacy multi-call</option>
-              </select>
-            </Field>
+            <p className="muted">One Pass evaluates saved memory in the narration request. Missing or unreadable memory output can use one separate recovery request. Loading an adventure makes no memory requests.</p>
             <Field label="Memory evaluation API">
               <select value={activeSettings.semanticEvaluationSettings.memoryEvaluationApi ?? "chat"}
                 onChange={e => updateSemanticSettings({ memoryEvaluationApi: e.target.value as "chat" | "openaiResponses" })}>

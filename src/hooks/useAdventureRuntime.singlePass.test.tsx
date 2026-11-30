@@ -52,60 +52,12 @@ function mockHttp(mode = "empty") {
   });
   return () => memoryCalls;
 }
-it("three sources use one HTTP request and no legacy discovery, generation or paid review", async () => {
-  const forbidden = [vi.spyOn(semantic, "runMemoryCycle"), vi.spyOn(assessment, "assessMemoryBatch"), vi.spyOn(assessment, "assessMemory"),
-    vi.spyOn(discovery, "detectStoryCardProposals"), vi.spyOn(review, "validateMemoryUpdate"), vi.spyOn(cardReview, "validateStoryCardProposal")];
-  const calls = mockHttp(); const hook = setup();
-  for (let i = 0; i < 3; i++) await act(async () => { await hook.result.current.runtime.submitTurn("I wait."); await settle(); });
-  await waitFor(() => expect(hook.result.current.adventure!.messages.filter(m => m.role === "assistant").every(m => m.memoryEvaluation?.status === "complete")).toBe(true));
-  expect(calls()).toBe(1);
-  for (const spy of forbidden) expect(spy).not.toHaveBeenCalled();
-  const records = hook.result.current.adventure!.activeState.apiCalls!;
-  expect(records.filter(c => c.memoryRequest?.stage === "singlePass")).toHaveLength(1);
-  expect(records.filter(c => c.purpose === "narration")).toHaveLength(3);
-});
-it.each([1, 2])("idle flush uses one request for %i sources", async count => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const calls = mockHttp(); const hook = setup();
-  for (let i = 0; i < count; i++) await act(async () => { await hook.result.current.runtime.submitTurn("I wait."); });
-  expect(calls()).toBe(0);
-  await act(async () => { await vi.advanceTimersByTimeAsync(120_000); await settle(); });
-  vi.useRealTimers();
-  await waitFor(() => expect(calls()).toBe(1));
-});
-it.each(["invalid", "missing", "timeout"])("does not retry %s on later turns or reopen; explicit Retry uses one new request", async mode => {
-  const calls = mockHttp(mode); let hook = setup();
-  for (let i = 0; i < 3; i++) await act(async () => { await hook.result.current.runtime.continueTurn(); await settle(); });
-  await waitFor(() => expect(hook.result.current.runtime.memoryWork?.status).toBe("failed"));
-  expect(calls()).toBe(1);
-  const failedId = hook.result.current.adventure!.messages.find(m => m.memoryEvaluation?.status === "failed")!.id;
-  await act(async () => { await hook.result.current.runtime.continueTurn(); await settle(); });
-  expect(calls()).toBe(1);
-  const saved = normalizeAdventure(JSON.parse(JSON.stringify(hook.result.current.adventure)) as Adventure);
-  hook.unmount(); hook = setup(saved);
-  await act(async () => { await settle(); }); expect(calls()).toBe(1);
-  await act(async () => { await hook.result.current.runtime.evaluateMemorySources([failedId]); await settle(); });
-  expect(calls()).toBe(2);
-});
 it("opening pending historical legacy or marked single-pass sources starts no request", async () => {
   const calls = mockHttp(); const a = createDefaultAdventure();
   a.messages = ["legacy", "singlePass"].map((id, i) => ({ id, role: "assistant", content: "Mira waits.", createdAt: "2000-01-01", memoryEvaluation: { pipeline: i ? "singlePass" : undefined, turn: 1, attempts: 0, status: "pending", completedGroups: [] } }));
   setup(a); await act(async () => { await settle(); }); expect(calls()).toBe(0);
 });
 
-it("retains valid siblings in the existing Memory Inbox without paid repair", async () => {
-  const calls = mockHttp("siblings"); const hook = setup();
-  for (let i = 0; i < 3; i++) await act(async () => { await hook.result.current.runtime.continueTurn(); await settle(); });
-  await waitFor(() => expect(hook.result.current.adventure!.messages.filter(m => m.role === "assistant").every(m => m.memoryEvaluation?.status === "complete")).toBe(true));
-  expect(hook.result.current.runtime.memoryWork).toBeUndefined();
-  const dispositions = hook.result.current.adventure!.messages.filter(m => m.role === "assistant").at(-1)!.memoryEvaluation!.singlePass!.dispositions;
-  if (enabled) expect(dispositions).toContainEqual(expect.objectContaining({ status: "rejected", reason: expect.any(String) }));
-  else expect(dispositions).toEqual([]);
-  expect(calls()).toBe(1);
-  expect(hook.result.current.adventure!.activeState.memoryProposals).toContainEqual(expect.objectContaining({ title: "Gate sanctuary", status: "pending" }));
-  await act(async () => { await hook.result.current.runtime.continueTurn(); await settle(); });
-  expect(calls()).toBe(1);
-});
 });
 
 it("explicitly retries the three October 27 sources in one HTTP request and preserves pending proposals", async () => {
@@ -159,7 +111,7 @@ it("explicitly retries the three October 27 sources in one HTTP request and pres
 it("delivers all six loose operations to the Memory Inbox with one HTTP extraction and no paid repair", async () => {
   const { businessDay, looseMemoryFixture, looseResponse, looseNarrations } = await import("../test/looseMemory");
   const { expectSixLooseProposals } = await import("../test/looseMemoryAssertions");
-  const { a } = looseMemoryFixture(false);
+  const { a } = looseMemoryFixture();
   const originalCards = structuredClone(a.storyCards), originalBrains = structuredClone(a.brains), originalComponents = structuredClone(a.components);
   const forbidden = [vi.spyOn(semantic, "runMemoryCycle"), vi.spyOn(assessment, "assessMemoryBatch"), vi.spyOn(assessment, "assessMemory"),
     vi.spyOn(discovery, "detectStoryCardProposals"), vi.spyOn(review, "validateMemoryUpdate"), vi.spyOn(cardReview, "validateStoryCardProposal")];
@@ -172,7 +124,7 @@ it("delivers all six loose operations to the Memory Inbox with one HTTP extracti
     return new Response(JSON.stringify({ choices: [{ message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } }));
   });
   const hook = setup(a);
-  for (let i = 0; i < 3; i++) await act(async () => { await hook.result.current.runtime.continueTurn(); await settle(); });
+  await act(async () => { await hook.result.current.runtime.evaluateMemorySources(a.messages.map(m => m.id)); await settle(); });
   await waitFor(() => expect(hook.result.current.adventure!.activeState.memoryProposals).toHaveLength(6));
   const saved = hook.result.current.adventure!;
   const ids = saved.messages.filter(m => m.role === "assistant").map(m => m.id);
@@ -180,52 +132,12 @@ it("delivers all six loose operations to the Memory Inbox with one HTTP extracti
   expect(saved.storyCards.find(c => c.id === "business")).toEqual(originalCards.find(c => c.id === "business"));
   expect(saved.storyCards.filter(c => c.id !== "business" && originalCards.some(old => old.id === c.id))).toEqual(originalCards.filter(c => c.id !== "business")); expect(saved.brains.filter(b => b.id !== "brain-george")).toEqual(originalBrains.filter(b => b.id !== "brain-george"));
   expect(Object.values(saved.brains.find(b => b.id === "brain-george")!.thoughts)).toEqual([expect.stringContaining("I believe the business can grow beyond individual customers.")]); expect(saved.components).toEqual(originalComponents);
-  expect(memoryCalls).toBe(1); expect(narrationCalls).toBe(3);
+  expect(memoryCalls).toBe(1); expect(narrationCalls).toBe(0);
   for (const spy of forbidden) expect(spy).not.toHaveBeenCalled();
   expect(saved.activeState.apiCalls!.filter(c => c.memoryRequest?.stage === "singlePass")).toHaveLength(1);
   expect(saved.activeState.apiCalls!.filter(c => c.memoryRequest && c.memoryRequest.stage !== "singlePass")).toEqual([]);
 });
 
-it.each([false, true])("keeps mixed Brain/Lore extraction to one call with Character auto-approval=%s", async autoApprove => {
-  const { qualityFixture, qualitySource, spokenFred, privateGeorge } = await import("../test/memoryQuality");
-  const { a } = qualityFixture(); a.messages = []; a.memoryAutoApprove.brainUpdate = autoApprove;
-  let memoryCalls = 0, narrationCalls = 0;
-  const forbidden = [vi.spyOn(semantic, "runMemoryCycle"), vi.spyOn(assessment, "assessMemory"), vi.spyOn(review, "validateMemoryUpdate")];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
-    const body = JSON.parse(init!.body as string); let content: string;
-    if (body.model === "evaluator") {
-      memoryCalls++;
-      expect(body.messages[0].content).toContain("brain:"); expect(body.messages[0].content).toContain("storyCard:");
-      const payload = JSON.parse(body.messages.at(-1).content);
-      expect(Object.keys(payload.outputAliases)).toHaveLength(3);
-      content = `S1\n(brain.thoughts: Fred = ${spokenFred})\n(brain.thoughts: George = ${privateGeorge})\n(storyCard.lore: Gryffindor Quidditch Tryouts 2001 = Ron will audition for Keeper.)\nS2\n(brain.thoughts: Fred = ${spokenFred})\nS3\nNONE`;
-    } else { narrationCalls++; content = qualitySource; }
-    return new Response(JSON.stringify({ choices: [{ message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } }));
-  });
-  const hook = setup(a);
-  for (let i = 0; i < 3; i++) await act(async () => { await hook.result.current.runtime.continueTurn(); await settle(); });
-  await waitFor(() => expect(hook.result.current.adventure!.messages.filter(m => m.role === "assistant").every(m => m.memoryEvaluation?.status === "complete")).toBe(true));
-  expect(narrationCalls).toBe(3); expect(memoryCalls).toBe(1);
-  expect(hook.result.current.adventure!.activeState.memoryProposals.filter(p => p.proposedType === "brainUpdate")).toHaveLength(1);
-  expect(hook.result.current.adventure!.activeState.memoryProposals.filter(p => p.proposedType === "storyCard")).toHaveLength(1);
-  const saved = hook.result.current.adventure!;
-  const brain = saved.activeState.memoryProposals.find(p => p.proposedType === "brainUpdate")!;
-  const lore = saved.activeState.memoryProposals.find(p => p.proposedType === "storyCard")!;
-  expect(brain).toMatchObject({ status: autoApprove ? "approved" : "pending", requiresReview: false });
-  expect(lore).toMatchObject({ status: "pending", requiresReview: false });
-  expect(Object.values(saved.brains.find(b => b.id === "brain-George")!.thoughts).some(t => t.includes(privateGeorge))).toBe(autoApprove);
-  for (const p of [brain, lore]) expect(p.evaluationSource?.messages.some(e => e.id === p.sourceTurnId && e.content === qualitySource)).toBe(true);
-  const first = saved.messages.find(m => m.role === "assistant")!;
-  expect(first.memoryEvaluation?.singlePass).toMatchObject({ parsedCount: 3, suppressedCount: 1, acceptedCount: autoApprove ? 1 : 0, reviewCount: autoApprove ? 1 : 2 });
-  expect(first.memoryEvaluation?.singlePass?.dispositions).toContainEqual(expect.objectContaining({ status: autoApprove ? "accepted" : "review", proposalId: brain.id }));
-  expect(first.memoryEvaluation?.singlePass?.dispositions).toContainEqual(expect.objectContaining({ status: "review", proposalId: lore.id }));
-  expect(saved.activeState.memoryDiagnostics).toContainEqual(expect.objectContaining({ sourceId: first.id, outcome: "evaluation_completed" }));
-  expect(saved.activeState.apiCalls!.filter(c => c.memoryRequest?.stage === "singlePass")).toHaveLength(1);
-  expect(saved.activeState.apiCalls!.filter(c => c.memoryRequest && c.memoryRequest.stage !== "singlePass")).toEqual([]);
-  for (const spy of forbidden) expect(spy).not.toHaveBeenCalled();
-  await act(async () => { await settle(); }); expect(memoryCalls).toBe(1);
-  expect(hook.result.current.runtime.memoryWork).toBeUndefined();
-});
 
 // These legacy assertions inspect detailed logging. OFF contracts are tested separately.
 const debugLogging = vi.hoisted(() => ({ MEMORY_DEBUG_LOGGING: true }));
@@ -395,38 +307,6 @@ it("Story Card auto-approval changes only local outcomes across a realistic mult
   expect(off.storyCards).toEqual([]); expect(on.storyCards[0].content).toBe(fact);
 });
 
-it.each([false, true])("uses the same provider request count with autonomous authorization %s", async enabled => {
-  const { looseMemoryFixture } = await import("../test/looseMemory");
-  const { autonomousEvent } = await import("../test/autonomousLore");
-  const { a } = looseMemoryFixture(false);
-  a.storyCards[5].autonomousDevelopment = enabled;
-  const subject = a.storyCards[5];
-  let memoryCalls = 0, narrationCalls = 0;
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
-    const body = JSON.parse(init!.body as string);
-    let content = "George studies the tattoo orders. He marked the gate as a sanctuary.";
-    if (body.model === "evaluator") {
-      memoryCalls++;
-      const payload = JSON.parse(body.messages.at(-1).content);
-      expect(Boolean(payload.outputAliases.S3.autonomousSubjects)).toBe(enabled);
-      expect(payload.outputAliases.S1.autonomousSubjects).toBeUndefined();
-      content = "S1\nNONE\nS2\nNONE\nS3\n(storyCard.lore.create: Gate sanctuary = George marked the gate as a sanctuary.)"
-        + "\n(brain.thoughts: George = I suspect the tattoo orders may fund a second workshop.)"
-        + (enabled ? "\n" + autonomousEvent : "");
-    } else narrationCalls++;
-    return new Response(JSON.stringify({ choices: [{ message: { content } }] }));
-  });
-  const hook = setup(a);
-  for (let i = 0; i < 3; i++) await act(async () => { await hook.result.current.runtime.continueTurn(); await settle(); });
-  await waitFor(() => expect(hook.result.current.adventure!.messages.at(-1)!.memoryEvaluation?.status).toBe("complete"));
-  const saved = hook.result.current.adventure!;
-  expect([narrationCalls, memoryCalls]).toEqual([3, 1]);
-  expect(saved.activeState.memoryProposals).toContainEqual(expect.objectContaining({ title: "Gate sanctuary", status: "approved" }));
-  expect(saved.activeState.memoryProposals).toContainEqual(expect.objectContaining({ proposedType: "brainUpdate" }));
-  expect(saved.activeState.memoryProposals.filter(proposal => proposal.lore?.autonomous)).toHaveLength(enabled ? 1 : 0);
-  if (enabled) expect(saved.activeState.memoryProposals.find(proposal => proposal.lore?.autonomous)?.status).toBe("pending");
-  expect(saved.storyCards.find(card => card.id === subject.id)).toEqual(subject);
-});
 it("disables automatic autonomous generation and keeps explicit historical extraction authorized only for ordinary memory", async () => {
   const { looseMemoryFixture } = await import("../test/looseMemory");
   const { a, ids } = looseMemoryFixture();

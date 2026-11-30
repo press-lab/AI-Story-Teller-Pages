@@ -23,7 +23,8 @@ export function guardMemoryRequests(config: ProviderConfig, shouldSend: () => bo
 }
 
 /** Same provider capability/reasoning checks as October 24 recovery, for original targeted tasks. */
-export async function sendMemoryCompletion(adventure: Adventure, provider: ProviderConfig, messages: ChatMessage[], stage?: import("../types/adventure").MemoryRequestAttribution["stage"]) {
+export async function sendMemoryCompletion(adventure: Adventure, provider: ProviderConfig, messages: ChatMessage[], stage?: import("../types/adventure").MemoryRequestAttribution["stage"],
+  purpose: "memoryEvaluation" | "memoryRecovery" = "memoryEvaluation") {
   const shouldSend = requestGuards.get(provider);
   if (shouldSend && !shouldSend()) throw new Error("memory_work_cancelled");
   const config = resolveMemoryEvaluationProviderConfig(adventure, provider);
@@ -33,11 +34,11 @@ export async function sendMemoryCompletion(adventure: Adventure, provider: Provi
   let received = false;
   try {
     if (adventure.semanticEvaluationSettings.memoryEvaluationApi !== "openaiResponses") {
-      return await sendOpenAICompatibleChatCompletion({ config, messages, shouldSend, memoryEvaluation: true, retry: false, purpose: "memoryEvaluation" });
+      return await sendOpenAICompatibleChatCompletion({ config, messages, shouldSend, memoryEvaluation: true, retry: false, purpose });
     }
     const response = await sendOpenAIMemoryResponse({ config, shouldSend, messages: [...messages, { role: "user",
       content: 'Transport format: return {"content":"the requested answer as text"}. If the task requests JSON, encode that JSON as the content string. Do not change the task itself.' }],
-      purpose: "memoryEvaluation", schema: { type: "object", additionalProperties: false, required: ["content"], properties: { content: { type: "string" } } },
+      purpose, schema: { type: "object", additionalProperties: false, required: ["content"], properties: { content: { type: "string" } } },
     });
     received = true;
     const parsed: unknown = JSON.parse(response.content);

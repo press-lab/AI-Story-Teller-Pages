@@ -68,7 +68,7 @@ export function MemoryDecisionsPage({ adventure, onSuggestions, onEvaluateMemory
       }}>Clear saved debug history</button>
     </>}
     <MemoryCostSummary adventure={adventure} />
-    <p>Selected pipeline: {adventure.memoryDetectionSettings.pipeline ?? "singlePass"}.</p>
+    <p>Automatic memory evaluates the previous saved scene in the narration request. Explicit Retry uses the evaluation path saved on the source.</p>
     {backgroundProviderConfigIssue(adventure) && <p role="alert">{backgroundProviderConfigIssue(adventure)}</p>}
     <p>Observed pipeline decisions. Zero candidates does not explain what the model considered important. Diagnostics retain the latest 600 events; older stages may be unavailable.</p>
     <p>Use Retry for failed entries. New story turns do not retry failed requests.</p>

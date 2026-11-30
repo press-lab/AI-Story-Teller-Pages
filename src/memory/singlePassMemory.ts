@@ -78,7 +78,7 @@ export interface PreparedSinglePassMemoryBatch {
     plot: Record<string, { id: string; reference: number; type: string }> }>;
   payload: { references: unknown[]; sources: Array<{ plot: number[]; arcPlan?: number; [key: string]: unknown }> };
 }
-export async function prepareSinglePassMemoryBatch(a: Adventure, ids: readonly string[], options?: { allowAutonomousDevelopment?: boolean }): Promise<PreparedSinglePassMemoryBatch> {
+export async function prepareSinglePassMemoryBatch(a: Adventure, ids: readonly string[], options?: { allowAutonomousDevelopment?: boolean; autonomousSourceId?: string }): Promise<PreparedSinglePassMemoryBatch> {
   if (ids.length < 1 || ids.length > 3 || new Set(ids).size !== ids.length) throw new Error("Select one to three unique narrator sources.");
   const selected = ids.map(id => a.messages.find(m => m.id === id));
   if (selected.some(m => !m || m.role !== "assistant" || m.inputMode === "comms" || m.memoryEvaluation?.pipeline !== "singlePass"
@@ -87,7 +87,10 @@ export async function prepareSinglePassMemoryBatch(a: Adventure, ids: readonly s
   }
   const arc = eligibleArc(a);
   const ordered = a.messages.filter(m => ids.includes(m.id));
-  const latest = options?.allowAutonomousDevelopment ? storyMemoryMessages(a).reverse().find(message => message.role === "assistant") : undefined;
+  const latest = options?.allowAutonomousDevelopment
+    ? storyMemoryMessages(a).reverse().find(message => message.role === "assistant"
+      && (!options.autonomousSourceId || message.id === options.autonomousSourceId))
+    : undefined;
   const autonomousSource = latest?.id === ordered.at(-1)?.id
     && latest?.memoryEvaluation?.status === "pending" && latest.memoryEvaluation.attempts === 0 ? latest.id : undefined;
   const batchId = createId("memoryBatch");
@@ -671,7 +674,7 @@ export function parseSinglePassMemoryCommands(text: string, aliases: PreparedSin
   return { sources: states.map(s => s.result) };
 }
 
-export async function runSinglePassMemoryBatch(a: Adventure, provider: ProviderConfig, batch: PreparedSinglePassMemoryBatch): Promise<SinglePassMemoryBatchResult> {
+export async function runSinglePassMemoryBatch(a: Adventure, provider: ProviderConfig, batch: PreparedSinglePassMemoryBatch, recovery = false): Promise<SinglePassMemoryBatchResult> {
   // An arc can change between async preparation and the saved claim. Remove stale
   // material from the request while retaining ordinary references and the claim.
   if (batch.checkpoints.some(({ checkpoint }) => checkpoint.arcReference && checkpoint.arcReference !== arcReferenceState(a))) {
@@ -697,7 +700,7 @@ export async function runSinglePassMemoryBatch(a: Adventure, provider: ProviderC
   config.memoryRequest = { ...config.memoryRequest!, batchId: batch.batchId, attempt: Math.max(1, ...batch.checkpoints.map(c => a.messages.find(m => m.id === c.sourceId)?.memoryEvaluation?.attempts ?? 1)) };
   const extractionLimit = Math.min(8192, Math.max(provider.maxOutputTokens || 0, 1024 + batch.checkpoints.length * 2048));
   config.maxOutputTokens = provider.connectionType === "local" ? Math.min(provider.maxOutputTokens, extractionLimit) : extractionLimit;
-  const response = await sendMemoryCompletion(a, config, buildSinglePassMemoryMessages(batch), "singlePass");
+  const response = await sendMemoryCompletion(a, config, buildSinglePassMemoryMessages(batch), recovery ? "repair" : "singlePass", recovery ? "memoryRecovery" : "memoryEvaluation");
   let result: SinglePassMemoryBatchResult;
   try { result = parseSinglePassMemoryResponse(response.content, batch.checkpoints.map(s => s.sourceId), a, batch.outputAliases, batch); }
   catch (error) {

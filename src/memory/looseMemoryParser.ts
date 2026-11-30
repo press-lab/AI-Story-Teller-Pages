@@ -15,6 +15,7 @@ export interface LooseMemoryOperation {
   explicitUpdate: boolean;
   relationshipParticipants?: string[];
   enduringReason?: string;
+  evidenceQuote?: string;
   autonomous?: { subjectAliases: string[]; knownTo: string[]; thoughts?: unknown[] };
   loreAppend?: { destination: string; reason: string };
 }
@@ -104,7 +105,7 @@ function recognizableStart(raw: string): boolean {
   const prefix = /^([^:=\n]+):+/.exec(s.replace(/^[([{]\s*/, ""));
   return Boolean(prefix && (autonomousLabelVariant(prefix[1]) || Object.hasOwn(aliases, key(prefix[1].replace(/[.\s_-]+(?:create|new|update)$/i, "")))));
 }
-export function parseLooseMemoryOperations(text: string, allowedSourceAliases: readonly string[]): LooseMemoryParseResult {
+export function parseLooseMemoryOperations(text: string, allowedSourceAliases: readonly string[], options?: { inlineEvidence?: boolean }): LooseMemoryParseResult {
   const result: LooseMemoryParseResult = { operations: [], evaluatedSources: [], diagnostics: [], incompleteSources: [] };
   const allowed = new Map(allowedSourceAliases.map(s => [s.toUpperCase(), s]));
   const evaluated = new Set<string>();
@@ -134,6 +135,9 @@ export function parseLooseMemoryOperations(text: string, allowedSourceAliases: r
   };
   const flush = () => {
     if (!pending.length) return;
+    const evidence = options?.inlineEvidence && /^Evidence:\s*(.+)$/i.exec(pending.at(-1) ?? "");
+    if (evidence) pending.pop();
+    const evidenceQuote = evidence ? cleanEdge(evidence[1]) : undefined;
     const raw = pending.join("\n");
     pending = [];
     const index = ordinal++;
@@ -195,7 +199,7 @@ export function parseLooseMemoryOperations(text: string, allowedSourceAliases: r
     }
     if (loreFields.length) content = fact;
     if (!h.subject || !content) { reject("Malformed operation: empty subject or factual content.", pendingSource, index); return; }
-    result.operations.push({ sourceAlias: pendingSource, ...h.label, subject: h.subject, content, ordinal: index,
+    result.operations.push({ sourceAlias: pendingSource, ...h.label, subject: h.subject, content, ordinal: index, ...(evidenceQuote ? { evidenceQuote } : {}),
       ...(relationshipParticipants ? { relationshipParticipants } : {}), explicitCreation: h.creation, explicitUpdate: h.update, ...(enduringReason ? { enduringReason } : {}), ...(loreAppend ? { loreAppend } : {}) });
     evaluated.add(pendingSource);
   };

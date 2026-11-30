@@ -1,5 +1,9 @@
 import { MEMORY_DEBUG_LOGGING } from "../config/debugLogging";
 import type { ResolveVectorCandidates } from "../retrieval/vectorService";
+import { routeLooseMemoryOperations } from "../memory/looseMemoryRouter";
+import { parseLooseMemoryOperations } from "../memory/looseMemoryParser";
+import { storyMemoryMessages } from "../memory/memoryEvidenceWindow";
+import { buildSinglePassMemoryMessages, prepareSinglePassMemoryBatch, type PreparedSinglePassMemoryBatch } from "../memory/singlePassMemory";
 import { parseOnePassMemory } from "../memory/onePassMemory";
 import { buildContext, extractInlineThoughts } from "../contextBuilder/contextBuilder";
 import { runContinuityCheck, scanForRiskyClaims } from "../continuityLint";
@@ -53,6 +57,7 @@ export interface RunTurnPipelineResult {
   providerPayload: ChatMessage[];
   responseContent: string;
   continuityCorrected?: boolean;
+  memoryRecoverySourceId?: string;
 }
 
 export function reduceActions(adventure: Adventure, actions: AdventureAction[]): Adventure {
@@ -68,6 +73,54 @@ export function latestAssistantOutput(adventure: Adventure): string | undefined 
   return [...adventure.messages].reverse().find((message) => message.role === "assistant")?.content;
 }
 
+type NarrationContextOptions = NonNullable<Parameters<typeof buildContext>[1]>;
+
+export async function prepareNarrationContext(adventure: Adventure, mode: InputMode, options: NarrationContextOptions) {
+  const context = buildContext(adventure, options);
+  const settings = adventure.memoryDetectionSettings;
+  const turn = (adventure.activeState.memoryRecoveryStoryTurn ?? 0) + 1;
+  const sources = storyMemoryMessages(adventure).filter(message => message.role === "assistant");
+  const source = sources.at(-1);
+  if (mode === "comms" || !settings.enabled || settings.everyNTurns <= 0 || turn % settings.everyNTurns !== 0
+    || source?.memoryEvaluation?.pipeline !== "singlePass" || source.memoryEvaluation.status !== "pending"
+    || source.memoryEvaluation.attempts !== 0) return { context };
+
+  const batch = await prepareSinglePassMemoryBatch(adventure, [source.id], { allowAutonomousDevelopment: true, autonomousSourceId: source.id });
+  const [policy, data] = buildSinglePassMemoryMessages(batch);
+  const input = JSON.parse(data.content) as unknown;
+  const shared = new Map(context.sections.flatMap(section => section.items.map(entry => [entry.id, entry] as const)));
+  // A shared reference must survive the final budget. Restore any references cut by the
+  // combined prompt, then rebuild until every omitted copy has a real counterpart.
+  for (;;) {
+    function shareReference(_key: string, value: unknown): unknown {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+      const ref = value as { id?: string; title?: string; role?: string; content?: string };
+      const entry = ref.id ? shared.get(ref.id) : undefined;
+      if (!entry || !ref.content || entry.content !== ref.content) return value;
+      const { content, ...metadata } = ref;
+      return { ...metadata, sharedContext: ref.role
+        ? "Read the " + ref.role + " transcript message beginning " + JSON.stringify(content.slice(0, 80))
+        : "Read the supplied context entry titled " + entry.title };
+    }
+    const formatted = JSON.stringify(input, shareReference);
+    const combined = buildContext(adventure, { ...options, inlineMemoryInstruction:
+      `[ONE-PASS MEMORY]
+Write the next visible story scene first. Stop only the visible narration at the next playable beat. Then append exactly one hidden <memory_updates> block. Evaluate ONLY saved source S1 in the supplied references. The scene you just wrote and the newest player input are not evidence for S1. References with a sharedContext field point to text already supplied in this prompt. Write S1 on its own line, followed by the operations. After each operation except an explicitly authorized autonomous Lore operation, write Evidence: followed by a verbatim quote from the saved S1 narrator message. If nothing qualifies, write NONE after S1. Close with </memory_updates>.
+
+${policy.content}
+
+Memory input:
+${formatted}` });
+    const retained = new Map(combined.sections.flatMap(section => section.items.map(entry => [entry.id, entry.content] as const)));
+    const removed = [...shared].filter(([id, entry]) => retained.get(id) !== entry.content);
+    if (!removed.length) {
+      return combined.totalEstimatedTokens <= adventure.tokenBudgetSettings.maxContextTokens
+        ? { context: combined, batch } : { context };
+    }
+    for (const [id] of removed) shared.delete(id);
+  }
+}
+
 interface ApplyProviderResponseOptions {
   adventure: Adventure;
   response: MockableProviderResponse;
@@ -77,6 +130,7 @@ interface ApplyProviderResponseOptions {
   assistantMessageId?: string;
   createdAt?: string;
   incrementTurn?: boolean;
+  inlineMemoryBatch?: PreparedSinglePassMemoryBatch;
 }
 
 export async function applyProviderResponse({
@@ -88,7 +142,8 @@ export async function applyProviderResponse({
   assistantMessageId,
   createdAt,
   incrementTurn = true,
-}: ApplyProviderResponseOptions): Promise<{ adventure: Adventure; responseContent: string; continuityCorrected: boolean }> {
+  inlineMemoryBatch,
+}: ApplyProviderResponseOptions): Promise<{ adventure: Adventure; responseContent: string; continuityCorrected: boolean; memoryRecoverySourceId?: string }> {
   let next = adventure;
 
   // Extract inline thought tags and memory tags from the response before the player sees it.
@@ -151,7 +206,7 @@ export async function applyProviderResponse({
     next = adventureReducer(next, { type: "ADVANCE_MEMORY_RECOVERY_TURN" });
   }
   if (mode !== "comms" && next.memoryDetectionSettings.enabled && next.memoryDetectionSettings.everyNTurns > 0) {
-    next = adventureReducer(next, { type: "QUEUE_MEMORY_EVALUATION", sourceId: messageId,
+    next = adventureReducer(next, { type: "QUEUE_MEMORY_EVALUATION", sourceId: messageId, pipeline: "singlePass",
       turn: next.activeState.turn + (incrementTurn ? 1 : 0) });
   } else {
     next = adventureReducer(next, { type: "RECORD_MEMORY_DIAGNOSTIC", entry: { id: createId("decision"), sourceId: messageId,
@@ -166,7 +221,22 @@ export async function applyProviderResponse({
     next = adventureReducer(next, { type: "INCREMENT_TURN" });
   }
 
-  return { adventure: next, responseContent: finalContent, continuityCorrected };
+  let memoryRecoverySourceId: string | undefined;
+  if (inlineMemoryBatch) {
+    const { sourceId, checkpoint } = inlineMemoryBatch.checkpoints[0];
+    const envelope = response.memoryDiscarded ? undefined : memory.envelope;
+    const parsed = envelope ? parseLooseMemoryOperations(envelope, ["S1"], { inlineEvidence: true }) : undefined;
+    const empty = /^S1\s+NONE[.!]?$/i.test(envelope ?? "");
+    if (!parsed || parsed.incompleteSources.length || (!parsed.operations.length && !empty)) {
+      memoryRecoverySourceId = sourceId;
+    } else {
+      const result = routeLooseMemoryOperations(next, inlineMemoryBatch, parsed, { requireEvidenceQuote: true });
+      next = adventureReducer(next, { type: "CLAIM_SINGLE_PASS_MEMORY_BATCH", checkpoints: inlineMemoryBatch.checkpoints });
+      next = adventureReducer(next, { type: "COMMIT_SINGLE_PASS_MEMORY_BATCH", batchId: inlineMemoryBatch.batchId,
+        sources: [{ result: result.sources[0], checkpoint }] });
+    }
+  }
+  return { adventure: next, responseContent: finalContent, continuityCorrected, memoryRecoverySourceId };
 }
 
 export function beginVectorRetrieval(
@@ -207,7 +277,7 @@ export async function runTurnPipeline({
   const vectorInput = currentInputForContext ?? (recordUserInput ? text : undefined);
   const retrieval = beginVectorRetrieval(resolveVectorCandidates, next, vectorInput, mode);
   const semanticRetrieval = retrieval ? await retrieval : undefined;
-  const preProviderContext = buildContext(next, {
+  const { context: preProviderContext, batch } = await prepareNarrationContext(next, mode, {
     providerConfig,
     semanticRetrieval,
     skipThoughtCapture: mode === "comms",
@@ -228,6 +298,7 @@ export async function runTurnPipeline({
     assistantMessageId,
     createdAt,
     incrementTurn,
+    inlineMemoryBatch: batch,
   });
   next = applied.adventure;
 
@@ -238,5 +309,6 @@ export async function runTurnPipeline({
     providerPayload,
     responseContent: applied.responseContent,
     continuityCorrected: applied.continuityCorrected,
+    memoryRecoverySourceId: applied.memoryRecoverySourceId,
   };
 }

@@ -6,19 +6,17 @@ export { applyResponseLengthHint } from "../providers/narrationConfig";
 import { paintNarrationLoading } from "./paintNarrationLoading";
 import { prepareSinglePassMemoryBatch, runSinglePassMemoryBatch } from "../memory/singlePassMemory";
 import { validateSinglePassSource } from "../memory/singlePassMemoryValidation";
-import { assessMemoryBatch } from "../memory/memoryAssessment";
 import { guardMemoryRequests } from "../providers/memoryCompletion";
 import { flushSync } from "react-dom";
 import { placementFingerprint } from "../memory/storyCardPlacement";
 import { evaluateStoryCardEntries } from "../memory/evaluateStoryCardEntries";
 import { subscribeApiCalls } from "../providers/apiCallAccounting";
-import { ONE_PASS_MEMORY_ID, MEMORY_OUTPUT_RESERVE } from "../memory/onePassMemory";
+import { ONE_PASS_MEMORY_ID, MEMORY_OUTPUT_RESERVE, parseOnePassMemory } from "../memory/onePassMemory";
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { buildContext } from "../contextBuilder/contextBuilder";
 import { saveAdventure } from "../db/adventureDb";
 import { scanEventMemories } from "../memory/eventMemoryScan";
 import { regenerateProposalContent } from "../memory/memoryDetection";
-import { memoryCycleSources, singlePassCycleSources } from "../memory/memoryCycleState";
 import { generateBrainFromName as generateBrainEntry, generateComponentContent } from "../ai/generators";
 import { PLOT_ESSENTIALS_BEST_PRACTICES } from "../ai/authoringBestPractices";
 import { runStoryCardAudit, type AuditRecommendation } from "../memory/storyCardAudit";
@@ -32,6 +30,7 @@ import {
   latestAssistantOutput,
   reduceActions,
   runTurnPipeline,
+  prepareNarrationContext,
   beginVectorRetrieval,
 } from "../state/turnPipeline";
 import {
@@ -61,8 +60,6 @@ import type {
 import { createId, nowIso } from "../utils/id";
 import type { MemoryWorkStatus, RuntimeProviderSettings } from "../pages/pageTypes";
 
-export const ASSESSMENT_BATCH_SIZE = 3;
-export const ASSESSMENT_IDLE_FLUSH_MS = 120_000;
 
 function mergeProviderConfig(adventure: Adventure, settings: RuntimeProviderSettings): RuntimeProviderSettings {
   const sessionId = `ai-story-teller:${adventure.id}`.slice(0, 256);
@@ -123,29 +120,27 @@ async function sendStoryCompletionWithGuard({
   const guard = evaluateStoryResponseGuard(response.content, responseLengthHint, playerInput);
   if (!guard.needsCorrection) return response;
 
+  const originalMemory = parseOnePassMemory(response.content);
   const correctionMessages = buildStoryResponseCorrectionMessages({
     playerInput,
-    draft: response.content,
+    draft: originalMemory.story,
     wordLimit: guard.visibleWordLimit,
     reasons: guard.reasons,
   });
-  const hasMemoryInstruction = messages.some(message => message.content.includes("[ONE-PASS MEMORY]"));
-  if (hasMemoryInstruction) {
-    correctionMessages[0].content = correctionMessages[0].content
-      .replace("Return only the corrected visible story response.", "Return the corrected story, then the hidden <memory_updates> envelope required by the supplied ONE-PASS MEMORY rules. Evaluate ONLY the corrected story, never discarded draft events.")
-      .replace("or <memory> tags.", "or legacy <memory> tags. The required <memory_updates> JSON envelope is allowed and does not count toward the visible word limit.");
-  }
-  const correctedConfig = correctionConfig(config, responseLengthHint);
   const corrected = await sendOpenAICompatibleChatCompletion({
-    // Retain canon and eligible Brain targets for evaluation of the rewritten source.
-    messages: hasMemoryInstruction ? [...messages, ...correctionMessages] : correctionMessages,
-    config: hasMemoryInstruction ? { ...correctedConfig, maxOutputTokens: correctedConfig.maxOutputTokens + MEMORY_OUTPUT_RESERVE } : correctedConfig,
+    messages: correctionMessages,
+    config: correctionConfig(config, responseLengthHint),
     // This tightly constrained rewrite does not benefit from hidden reasoning. DeepSeek's
     // default thinking mode can otherwise consume the entire small correction budget.
     thinking: "disabled",
     purpose: "correction",
   });
-  return { narrationRewritten: true, generation: corrected.generation, content: corrected.content, finishReason: corrected.finishReason, memoryDiscarded: !hasMemoryInstruction, usage: combineProviderUsage(response.usage, corrected.usage) };
+  // Rewriting the new scene does not change the older memory source.
+  const correctedStory = parseOnePassMemory(corrected.content).story;
+  const content = originalMemory.envelope
+    ? `${correctedStory}\n<memory_updates>\n${originalMemory.envelope}\n</memory_updates>` : correctedStory;
+  return { narrationRewritten: true, generation: corrected.generation, content, finishReason: corrected.finishReason,
+    memoryDiscarded: !originalMemory.envelope, usage: combineProviderUsage(response.usage, corrected.usage) };
 }
 
 function stripThinkTags(text: string): string {
@@ -181,15 +176,12 @@ export function useAdventureRuntime(
   const [loading, setLoading] = useState(false);
   const [memoryWorkState, setMemoryWork] = useState<MemoryWorkStatus>();
   const memoryWorkerRef = useRef<{ adventureId: string; promise: Promise<void> } | undefined>(undefined);
-  const assessmentIdleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const idleFlushRef = useRef<() => void>(() => undefined);
   const memoryEpochRef = useRef(0);
   const isNarratingRef = useRef(false);
   const [error, setError] = useState<string | undefined>();
   const adventureRef = useRef<Adventure | undefined>(adventure);
   const providerSettingsRef = useRef(providerSettings);
   const globalMemorySettingsRef = useRef(globalMemorySettings);
-  const memorySessionDemandRef = useRef(new Set<string>());
   const isSubmittingRef = useRef(false);
   const semanticInFlight = useRef(new Set<string>());
   const apiActionsRef = useRef<AdventureAction[]>([]);
@@ -215,12 +207,10 @@ export function useAdventureRuntime(
 
   useEffect(() => { adventureRef.current = adventure; }, [adventure]);
   useEffect(() => {
-    clearTimeout(assessmentIdleTimerRef.current);
-    assessmentIdleTimerRef.current = undefined;
     memoryEpochRef.current += 1;
     memoryWorkerRef.current = undefined;
     setMemoryWork(undefined);
-    return () => { clearTimeout(assessmentIdleTimerRef.current); memoryEpochRef.current += 1; };
+    return () => { memoryEpochRef.current += 1; };
   }, [adventure?.id]);
   useEffect(() => { providerSettingsRef.current = providerSettings; }, [providerSettings]);
   useEffect(() => { globalMemorySettingsRef.current = globalMemorySettings; }, [globalMemorySettings]);
@@ -322,8 +312,6 @@ export function useAdventureRuntime(
   }
 
   function beginNarration() {
-    clearTimeout(assessmentIdleTimerRef.current);
-    assessmentIdleTimerRef.current = undefined;
     return paintNarrationLoading(() => { setLoading(true); setError(undefined); });
   }
 
@@ -338,59 +326,17 @@ export function useAdventureRuntime(
     return flushPendingBeforeContext(latest);
   }
 
-  function armAssessmentIdleTimer() {
-    clearTimeout(assessmentIdleTimerRef.current);
-    assessmentIdleTimerRef.current = undefined;
-    if (!globalMemorySettingsRef.current.enabled || globalMemorySettingsRef.current.everyNTurns <= 0
-      || isNarratingRef.current || document.visibilityState === "hidden" || !adventureRef.current
-      || !memorySessionDemandRef.current.has(adventureRef.current.id)
-      || !automaticMemorySources(adventureRef.current).some(isFreshAssessment)) return;
-    assessmentIdleTimerRef.current = setTimeout(() => {
-      assessmentIdleTimerRef.current = undefined;
-      if (globalMemorySettingsRef.current.enabled && globalMemorySettingsRef.current.everyNTurns > 0
-        && !isNarratingRef.current && document.visibilityState !== "hidden" && adventureRef.current) {
-        if (memoryWorkerRef.current) void memoryWorkerRef.current.promise.then(() => idleFlushRef.current());
-        else void startConfiguredMemory(adventureRef.current, true);
-      }
-    }, ASSESSMENT_IDLE_FLUSH_MS);
-  }
-  function isFreshAssessment(message: Adventure["messages"][number]) {
-    const evaluation = message.memoryEvaluation;
-    return evaluation?.attempts === 0 && !evaluation.assessment && evaluation.completedGroups.length === 0;
-  }
-  idleFlushRef.current = armAssessmentIdleTimer;
-  useEffect(() => {
-    const visibility = () => {
-      clearTimeout(assessmentIdleTimerRef.current);
-      assessmentIdleTimerRef.current = undefined;
-      if (document.visibilityState !== "hidden") idleFlushRef.current();
-    };
-    document.addEventListener("visibilitychange", visibility);
-    idleFlushRef.current();
-    return () => { document.removeEventListener("visibilitychange", visibility); clearTimeout(assessmentIdleTimerRef.current); };
-  }, [adventure?.id]);
-
-  function automaticMemorySources(snapshot: Adventure) {
-    return (snapshot.memoryDetectionSettings.pipeline ?? "singlePass") === "singlePass" ? singlePassCycleSources(snapshot)
-      : memoryCycleSources(snapshot).filter(m => m.memoryEvaluation?.pipeline === "legacy");
-  }
-  function startConfiguredMemory(snapshot: Adventure, idleFlush = false) {
-    return (snapshot.memoryDetectionSettings.pipeline ?? "singlePass") === "singlePass"
-      ? startSinglePassMemory(snapshot, undefined, idleFlush) : startIndependentMemory(snapshot, undefined, idleFlush);
-  }
-  function startSinglePassMemory(initial: Adventure, sourceIds?: string[], idleFlush = false): Promise<void> {
+  function startSinglePassMemory(initial: Adventure, sourceIds: string[], recovery = false): Promise<void> {
     if (memoryWorkerRef.current) {
       const epoch = memoryEpochRef.current;
-      return sourceIds ? memoryWorkerRef.current.promise.then(() => {
-        if (memoryEpochRef.current === epoch && adventureRef.current?.id === initial.id) return startSinglePassMemory(adventureRef.current, sourceIds, idleFlush);
-      }) : memoryWorkerRef.current.promise;
+      return memoryWorkerRef.current.promise.then(() => {
+        if (memoryEpochRef.current === epoch && adventureRef.current?.id === initial.id) return startSinglePassMemory(adventureRef.current, sourceIds, recovery);
+      });
     }
-    const pending = singlePassCycleSources(initial);
-    const selected = sourceIds ? initial.messages.filter(m => sourceIds.includes(m.id) && m.memoryEvaluation?.pipeline === "singlePass"
-      && m.memoryEvaluation.status !== "complete").slice(0, 3) : pending.length >= 3 || idleFlush ? pending : [];
-    if (!selected.length) { if (!sourceIds && pending.length) armAssessmentIdleTimer(); return Promise.resolve(); }
-    clearTimeout(assessmentIdleTimerRef.current);
-    assessmentIdleTimerRef.current = undefined;
+    const selected = initial.messages.filter(m => sourceIds.includes(m.id) && m.memoryEvaluation?.pipeline === "singlePass"
+      && (recovery ? m.memoryEvaluation.status === "pending" && m.memoryEvaluation.attempts === 0
+        : m.memoryEvaluation.status !== "complete")).slice(0, 3);
+    if (!selected.length) return Promise.resolve();
     const epoch = memoryEpochRef.current;
     const currentJob = () => memoryEpochRef.current === epoch && adventureRef.current?.id === initial.id;
     const ids = selected.map(m => m.id);
@@ -420,6 +366,19 @@ export function useAdventureRuntime(
       let stage = "preparation";
       let batch: Awaited<ReturnType<typeof prepareSinglePassMemoryBatch>> | undefined;
       try {
+        if (recovery) {
+          try { resolveMemoryEvaluationProviderConfig(initial, mergeProviderConfig(initial, providerSettingsRef.current)); }
+          catch (error) {
+            const failure = safeMemoryFailure(error);
+            await persistActions(ids.map(sourceId => ({ type: "RECORD_MEMORY_DIAGNOSTIC" as const, entry: {
+              id: createId("decision"), sourceId, createdAt: nowIso(), stage: "independent" as const,
+              requestStage: "repair" as const, outcome: "not_attempted" as const, failureCategory: failure.category,
+              failureCode: failure.code, reason: failure.message,
+            } })));
+            if (currentJob()) setMemoryWork({ adventureId: initial.id, status: "failed", sourceIds: ids, remaining: ids.length, error: failure.message });
+            return;
+          }
+        }
         // A cancelled worker can leave a saved running claim. The shared worker gate above ensures it is abandoned.
         if (sourceIds) for (const source of selected) {
           const old = source.memoryEvaluation;
@@ -430,12 +389,12 @@ export function useAdventureRuntime(
             initial = cleared;
           }
         }
-        batch = await prepareSinglePassMemoryBatch(initial, ids, { allowAutonomousDevelopment: sourceIds === undefined });
+        batch = await prepareSinglePassMemoryBatch(initial, ids, { allowAutonomousDevelopment: recovery, autonomousSourceId: recovery ? ids[0] : undefined });
         if (!currentJob()) return;
-        const claimed = await persistActions([{ type: "CLAIM_SINGLE_PASS_MEMORY_BATCH", checkpoints: batch.checkpoints, manual: Boolean(sourceIds) }]);
+        const claimed = await persistActions([{ type: "CLAIM_SINGLE_PASS_MEMORY_BATCH", checkpoints: batch.checkpoints, manual: !recovery }]);
         if (!claimed || !currentJob() || !ids.every(id => claimed.messages.find(m => m.id === id)?.memoryEvaluation?.singlePass?.batchId === batch!.batchId)) return;
         stage = "processing";
-        const result = await runSinglePassMemoryBatch(claimed, guardMemoryRequests(mergeProviderConfig(claimed, providerSettingsRef.current), currentJob), batch);
+        const result = await runSinglePassMemoryBatch(claimed, guardMemoryRequests(mergeProviderConfig(claimed, providerSettingsRef.current), currentJob), batch, recovery);
         if (!currentJob()) return;
         // Pure local validation before reducer revalidation. It never starts further requests.
         for (const source of result.sources) validateSinglePassSource(claimed, source, batch.checkpoints.find(c => c.sourceId === source.sourceId)!.checkpoint);
@@ -453,32 +412,25 @@ export function useAdventureRuntime(
         if (batch) await persistActions([{ type: "FAIL_SINGLE_PASS_MEMORY_BATCH", batchId: batch.batchId, sourceIds: ids, reason, stack: error instanceof Error ? error.stack : undefined }]);
         setMemoryWork({ adventureId: initial.id, status: "failed", sourceIds: ids, remaining: ids.length, error: reason });
       } finally {
-        if (currentJob()) { memoryWorkerRef.current = undefined; armAssessmentIdleTimer(); }
+        if (currentJob()) memoryWorkerRef.current = undefined;
       }
     })();
     memoryWorkerRef.current = { adventureId: initial.id, promise };
     return promise;
   }
 
-  function startIndependentMemory(initial: Adventure, sourceIds?: string[], idleFlush = false): Promise<void> {
+  function startIndependentMemory(initial: Adventure, sourceIds: string[]): Promise<void> {
     if (memoryWorkerRef.current?.adventureId === initial.id) {
       const active = memoryWorkerRef.current.promise;
-      if (!sourceIds) return active;
       const epoch = memoryEpochRef.current;
       return active.then(() => {
         const latest = adventureRef.current;
         if (memoryEpochRef.current === epoch && latest?.id === initial.id) return startIndependentMemory(latest, sourceIds);
       });
     }
-    const pending = memoryCycleSources(initial).filter(m => m.memoryEvaluation?.pipeline === "legacy");
-    const fresh = pending.filter(isFreshAssessment);
-    const batch = !sourceIds && (fresh.length >= ASSESSMENT_BATCH_SIZE || idleFlush) ? fresh.slice(0, ASSESSMENT_BATCH_SIZE) : [];
-    if (!sourceIds && !batch.length && fresh.length) armAssessmentIdleTimer();
-    const selected = sourceIds ? initial.messages.filter(message => sourceIds.includes(message.id)
-      && message.role === "assistant" && message.inputMode !== "comms" && message.memoryEvaluation?.status !== "complete").slice(0, 10)
-      : batch.length ? batch : pending.filter(m => !isFreshAssessment(m));
+    const selected = initial.messages.filter(message => sourceIds.includes(message.id)
+      && message.role === "assistant" && message.inputMode !== "comms" && message.memoryEvaluation?.status !== "complete").slice(0, 10);
     if (!selected.length) return Promise.resolve();
-    if (batch.length) { clearTimeout(assessmentIdleTimerRef.current); assessmentIdleTimerRef.current = undefined; }
     const epoch = memoryEpochRef.current;
     const currentJob = () => memoryEpochRef.current === epoch && adventureRef.current?.id === initial.id;
     const ids = selected.map(message => message.id);
@@ -505,69 +457,18 @@ export function useAdventureRuntime(
       return currentJob() ? adventureRef.current : undefined;
     };
     const promise = (async () => {
-      let scheduleRemainder = false;
       try {
-        let batchClaimed = false;
-        const deferredBatchSourceIds = new Set<string>();
-        if (batch.length) {
-          const snapshot = adventureRef.current!;
-          try { resolveMemoryEvaluationProviderConfig(snapshot, mergeProviderConfig(snapshot, providerSettingsRef.current)); }
-          catch (error) {
-            const failure = safeMemoryFailure(error);
-            await persistActions(batch.map(source => ({ type: "RECORD_MEMORY_DIAGNOSTIC" as const, entry: {
-              id: createId("decision"), sourceId: source.id, createdAt: nowIso(), stage: "independent" as const,
-              outcome: "not_attempted" as const, failureCategory: failure.category, failureCode: failure.code, reason: failure.message,
-            } })));
-            setMemoryWork({ adventureId: initial.id, status: "failed", sourceIds: ids, remaining: ids.length, error: failure.message });
-            return;
-          }
-          const claimed = await persistActions(batch.map(source => ({ type: "CLAIM_MEMORY_EVALUATION" as const,
-            sourceId: source.id, turn: snapshot.activeState.memoryRecoveryStoryTurn ?? 0 })));
-          if (!claimed || !currentJob()) return;
-          batchClaimed = true;
-          let result;
-          try {
-            result = await assessMemoryBatch(claimed, guardMemoryRequests(mergeProviderConfig(claimed, providerSettingsRef.current), currentJob), ids);
-          } catch (error) {
-            // A transport failure is one failed attempt for each claimed source. Never fan out.
-            if (!currentJob()) return;
-            await persistActions(batch.map(source => ({ type: "COMMIT_MEMORY_EVALUATION_GROUP" as const,
-              source: { id: source.id, content: source.content }, revision: source.memoryEvaluation?.revision,
-              group: "plot" as const, dependencies: [], targets: [], actions: [],
-              error: error instanceof Error ? error.message : "Batch assessment transport failed." })));
-            throw error;
-          }
-          if (!currentJob()) return;
-          await persistActions([{ type: "STORE_MEMORY_ASSESSMENT_BATCH", sources: result.sources },
-            { type: "ACCUMULATE_BACKGROUND_TOKENS", promptTokens: result.promptTokens, completionTokens: result.completionTokens }]);
-          if (result.error) {
-            const deferred = batch.filter(source => result.invalidSourceIds.includes(source.id));
-            deferred.forEach(source => deferredBatchSourceIds.add(source.id));
-            await persistActions(deferred.map(source => ({ type: "COMMIT_MEMORY_EVALUATION_GROUP" as const,
-              source: { id: source.id, content: source.content }, revision: source.memoryEvaluation?.revision,
-              group: "plot" as const, dependencies: [], targets: [], actions: [{ type: "RECORD_MEMORY_DIAGNOSTIC" as const, entry: {
-                id: createId("decision"), sourceId: source.id, createdAt: nowIso(), stage: "independent" as const,
-                requestStage: "assessment" as const, outcome: "evaluation_failed" as const, failureCategory: "invalid_model_output" as const,
-                failureCode: "memory_assessment_batch_invalid", retryable: false, reason: result.error!,
-              } }], error: result.error })));
-          }
-        }
         for (const [index, selectedSource] of selected.entries()) {
           if (!currentJob()) return;
           const snapshot = adventureRef.current!;
           const source = snapshot.messages.find(message => message.id === selectedSource.id);
-          if (!source || source.memoryEvaluation?.status === "complete" || deferredBatchSourceIds.has(source.id)) continue;
-          if (batchClaimed && (source.content !== selectedSource.content || source.memoryEvaluation?.revision !== selectedSource.memoryEvaluation?.revision)) {
-            await persistActions([{ type: "RECORD_MEMORY_DIAGNOSTIC", entry: { id: createId("decision"), sourceId: source.id,
-              createdAt: nowIso(), stage: "independent", outcome: "evaluation_stale", reason: "Source changed during batch assessment; result discarded." } }]);
-            continue;
-          }
+          if (!source || source.memoryEvaluation?.status === "complete") continue;
           setMemoryWork({ adventureId: initial.id, status: "running", sourceIds: ids, remaining: ids.length - index });
           let validConfig = true;
           try { resolveMemoryEvaluationProviderConfig(snapshot, mergeProviderConfig(snapshot, providerSettingsRef.current)); }
           catch { validConfig = false; }
           // Invalid configuration never consumes a claim or starts an HTTP request.
-          const claimed = batchClaimed ? snapshot : validConfig ? await persistActions([{ type: "CLAIM_MEMORY_EVALUATION", sourceId: source.id,
+          const claimed = validConfig ? await persistActions([{ type: "CLAIM_MEMORY_EVALUATION", sourceId: source.id,
             turn: snapshot.activeState.memoryRecoveryStoryTurn ?? 0, manual: Boolean(sourceIds) }]) : snapshot;
           if (!claimed || !currentJob()) return;
           const memoryConfig = guardMemoryRequests(mergeProviderConfig(claimed, providerSettingsRef.current), currentJob);
@@ -587,7 +488,6 @@ export function useAdventureRuntime(
           if (!validConfig) break;
         }
         if (!currentJob()) return;
-        scheduleRemainder = true;
         const unfinished = ids.filter(id => adventureRef.current!.messages.some(message => message.id === id
           && message.memoryEvaluation?.status !== "complete"));
         setMemoryWork(unfinished.length ? { adventureId: initial.id, status: "failed", sourceIds: unfinished,
@@ -596,15 +496,7 @@ export function useAdventureRuntime(
         if (currentJob()) setMemoryWork({ adventureId: initial.id, status: "failed", sourceIds: ids, remaining: ids.length,
           error: error instanceof Error ? error.message : "Memory evaluation failed; story saved." });
       } finally {
-        if (currentJob()) {
-          memoryWorkerRef.current = undefined;
-          const remaining = adventureRef.current && memoryCycleSources(adventureRef.current).filter(m => !ids.includes(m.id) && isFreshAssessment(m)
-            && fresh.some(original => original.id === m.id && original.content === m.content && original.memoryEvaluation?.revision === m.memoryEvaluation?.revision));
-          if (!sourceIds && scheduleRemainder && remaining?.length) {
-            if (remaining.length >= ASSESSMENT_BATCH_SIZE && adventureRef.current) void startIndependentMemory(adventureRef.current);
-            else armAssessmentIdleTimer();
-          }
-        }
+        if (currentJob()) memoryWorkerRef.current = undefined;
       }
     })();
     memoryWorkerRef.current = { adventureId: initial.id, promise };
@@ -630,12 +522,9 @@ export function useAdventureRuntime(
     if (ids.length) await evaluateMemorySources(ids.slice(0, 10));
   }
 
-  async function startPostTurnWork(snapshot: Adventure) {
-    clearTimeout(assessmentIdleTimerRef.current);
-    assessmentIdleTimerRef.current = undefined;
+  async function startPostTurnWork(snapshot: Adventure, memoryRecoverySourceId?: string) {
     const epoch = memoryEpochRef.current;
-    memorySessionDemandRef.current.add(snapshot.id);
-    await startConfiguredMemory(snapshot);
+    if (memoryRecoverySourceId) await startSinglePassMemory(snapshot, [memoryRecoverySourceId], true);
     if (epoch !== memoryEpochRef.current || adventureRef.current?.id !== snapshot.id) return;
     const latest = adventureRef.current;
     void startSemanticEvaluation(latest);
@@ -736,7 +625,7 @@ export function useAdventureRuntime(
       setSaveStatus("saved");
       isNarratingRef.current = false;
       adventureRef.current = next;
-      if (mode !== "comms") void startPostTurnWork(next);
+      if (mode !== "comms") void startPostTurnWork(next, result.memoryRecoverySourceId);
       return true;
     } catch (providerError) {
       const errMsg = providerError instanceof Error ? providerError.message : "Provider request failed.";
@@ -762,7 +651,6 @@ export function useAdventureRuntime(
       setLoading(false);
       isSubmittingRef.current = false;
       isNarratingRef.current = false;
-      if (!assessmentIdleTimerRef.current && !memoryWorkerRef.current) armAssessmentIdleTimer();
       if (apiActionsRef.current.length) {
         const actions = apiActionsRef.current;
         apiActionsRef.current = [];
@@ -816,7 +704,7 @@ export function useAdventureRuntime(
       setSaveStatus("saved");
       isNarratingRef.current = false;
       adventureRef.current = next;
-      void startPostTurnWork(next);
+      void startPostTurnWork(next, result.memoryRecoverySourceId);
     } catch (providerError) {
       setError(providerError instanceof Error ? providerError.message : "Continue failed.");
       const failed = publishHistorySnapshot(mergeQueuedUpdates(adventure));
@@ -825,7 +713,6 @@ export function useAdventureRuntime(
       setLoading(false);
       isSubmittingRef.current = false;
       isNarratingRef.current = false;
-      if (!assessmentIdleTimerRef.current && !memoryWorkerRef.current) armAssessmentIdleTimer();
       if (apiActionsRef.current.length) {
         const actions = apiActionsRef.current;
         apiActionsRef.current = [];
@@ -852,7 +739,7 @@ export function useAdventureRuntime(
       const lastUserMode = lastUserMessage?.inputMode;
       const retrieval = beginVectorRetrieval(resolveVectorCandidates, next, lastUser, lastUserMode);
       const semanticRetrieval = retrieval ? await retrieval : undefined;
-      const context = buildContext(next, { providerConfig: mergeProviderConfig(next, providerSettings), currentInput: lastUser, latestModelOutput: latestAssistantOutput(next), semanticRetrieval });
+      const { context, batch } = await prepareNarrationContext(next, "story", { providerConfig: mergeProviderConfig(next, providerSettings), currentInput: lastUser, latestModelOutput: latestAssistantOutput(next), semanticRetrieval });
       const sent = narrationContext(next, context, true);
       setContextResult(sent);
       setSentContext(semanticRetrieval ? { adventureId: next.id, context: sent } : undefined);
@@ -875,6 +762,7 @@ export function useAdventureRuntime(
         providerConfig: regenConfig,
         preProviderContext: context,
         incrementTurn: false,
+        inlineMemoryBatch: batch,
       });
       next = applied.adventure;
       next = mergeQueuedUpdates(next, historyBaseline);
@@ -884,7 +772,7 @@ export function useAdventureRuntime(
       setSaveStatus("saved");
       isNarratingRef.current = false;
       adventureRef.current = next;
-      void startPostTurnWork(next);
+      void startPostTurnWork(next, applied.memoryRecoverySourceId);
     } catch (providerError) {
       setError(providerError instanceof Error ? providerError.message : "Regeneration failed.");
       const failed = publishHistorySnapshot(mergeQueuedUpdates(adventure));
@@ -893,7 +781,6 @@ export function useAdventureRuntime(
       setLoading(false);
       isSubmittingRef.current = false;
       isNarratingRef.current = false;
-      if (!assessmentIdleTimerRef.current && !memoryWorkerRef.current) armAssessmentIdleTimer();
       if (apiActionsRef.current.length) {
         const actions = apiActionsRef.current;
         apiActionsRef.current = [];

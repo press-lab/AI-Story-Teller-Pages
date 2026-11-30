@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createDefaultAdventure, defaultModelConfig, normalizeAdventure } from "../state/defaults";
+import { createDefaultAdventure, defaultModelConfig, makeBrain, makeComponent, makeStoryCard, normalizeAdventure } from "../state/defaults";
 import { saveAdventure } from "../db/adventureDb";
 import type { Adventure } from "../types/adventure";
 import { useAdventureRuntime } from "./useAdventureRuntime";
@@ -29,62 +29,82 @@ function reply(content: string, prompt = 100, completion = 10) {
 }
 
 describe("actual HTTP call accounting", () => {
-  it("measures 20 narration plus seven single-pass extraction HTTP requests, with separate reported usage", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
-      const body = JSON.parse(init!.body as string);
-      if (body.model === "arbitrary-evaluator") {
-        const saved = vi.mocked(saveAdventure).mock.calls.at(-1)![0];
-        expect(saved.messages.at(-1)?.memoryEvaluation?.attempts).toBeGreaterThan(0);
-        return reply(JSON.stringify({ sources: JSON.parse(body.messages.at(-1).content).sources.map((s: { sourceId: string }) => ({ sourceId: s.sourceId, findings: [] })) }), 800, 80);
-      }
-      return reply("Mira waits beside the gate.", 2000, 100);
-    });
+  it("writes the second scene and evaluates the first in one HTTP request", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(reply("Mira reserved the studio through Friday."))
+      .mockResolvedValueOnce(reply("Mira puts down her coat.\n<memory_updates>\nS1\n(storyCard.lore.create: Studio booking = Mira reserved the studio through Friday.)\nEvidence: Mira reserved the studio through Friday.\n</memory_updates>"));
     const { result } = setup();
-    for (let i = 0; i < 20; i++) await act(async () => { await result.current.runtime.submitTurn("I listen."); await settleHttp(); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
-    vi.useRealTimers();
-    await waitFor(() => expect(result.current.adventure!.messages.filter(m => m.role === "assistant").every(m => m.memoryEvaluation?.status === "complete")).toBe(true));
-    expect(fetchMock).toHaveBeenCalledTimes(27);
-    expect(result.current.adventure!.activeState.apiCallTotals).toEqual({
-      narration: { requests: 20, failedRequests: 0, unreportedUsage: 0, promptTokens: 40000, completionTokens: 2000 },
-      memoryEvaluation: { requests: 7, failedRequests: 0, unreportedUsage: 0, promptTokens: 5600, completionTokens: 560 },
-    });
-    expect(result.current.adventure!.activeState.apiCalls).toHaveLength(27);
-    expect(result.current.adventure!.activeState.apiCalls!.filter(c => c.purpose === "memoryEvaluation").every(c =>
-      c.memoryRequest?.sourceId && c.memoryRequest.batchSourceIds?.length && c.memoryRequest.stage === "singlePass" && c.memoryRequest.attempt === 1)).toBe(true);
+    await act(async () => { await result.current.runtime.submitTurn("I listen."); });
+    await act(async () => { await result.current.runtime.continueTurn(); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const current = result.current.adventure!;
+    const scenes = current.messages.filter(m => m.role === "assistant");
+    expect(scenes.map(m => m.memoryEvaluation?.status)).toEqual(["complete", "pending"]);
+    expect(scenes[1].content).toBe("Mira puts down her coat.");
+    const payload = JSON.parse(fetchMock.mock.calls[1][1]!.body as string);
+    const instruction = payload.messages.find((message: { content: string }) => message.content.includes("[ONE-PASS MEMORY]")).content as string;
+    expect(instruction).toContain(scenes[0].id);
+    expect(instruction).not.toContain(scenes[1].id);
+    expect(current.activeState.memoryProposals).toEqual(expect.arrayContaining([
+      expect.objectContaining({ title: expect.stringContaining("Studio booking"), sourceTurnId: scenes[0].id }),
+    ]));
+    expect(current.activeState.apiCallTotals!.memoryEvaluation).toBeUndefined();
   });
 
-  it("persists independent failures without replaying calls on reload", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    let evaluations = 0;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
-      const body = JSON.parse(init!.body as string);
-      if (body.model === "arbitrary-evaluator") {
-        evaluations++;
-        if (evaluations === 1) throw new Error("Disconnected");
-        return reply(JSON.stringify({ sources: JSON.parse(body.messages.at(-1).content).sources.map((s: { sourceId: string }) => ({ sourceId: s.sourceId, findings: [] })) }));
-      }
-      return reply("Mira waits beside the gate.");
-    });
+  it("routes Relationship, Brain and Component updates and rejects evidence from the new scene", async () => {
+    const initial = createDefaultAdventure();
+    initial.storyCards = ["Mira", "Dara"].map(title => makeStoryCard({ id: title.toLowerCase(), title, type: "character", content: title + " is a researcher." }));
+    initial.brains = [makeBrain({ id: "mira-brain", characterName: "Mira", active: true })];
+    initial.components = [makeComponent({ id: "plot", type: "plotEssentials", title: "Plot Essentials", content: "The expedition is unfunded.", active: true, autoUpdate: true })];
+    const older = "Mira and Dara agreed to trust each other with their research. They secured permanent funding for the expedition.";
+    const newer = "Dara acquires a horse.";
+    const block = [
+      "S1",
+      "(storyCard.relationship: Mira + Dara = Mira and Dara agreed to trust each other with their research.)",
+      "Evidence: Mira and Dara agreed to trust each other with their research.",
+      "(brain: Mira = I can finally trust Dara with what I have learned.)",
+      "Evidence: Mira and Dara agreed to trust each other with their research.",
+      "(component.plotEssentials: Plot Essentials = The expedition has permanent funding.)",
+      "Evidence: They secured permanent funding for the expedition.",
+      "(storyCard.lore.create: New horse = Dara acquires a horse.)",
+      "Evidence: Dara acquires a horse.",
+    ].join("\n");
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(reply(older))
+      .mockResolvedValueOnce(reply(newer + "\n<memory_updates>\n" + block + "\n</memory_updates>"));
+    const { result } = setup(initial);
+    await act(async () => { await result.current.runtime.continueTurn(); });
+    await act(async () => { await result.current.runtime.continueTurn(); });
+    const saved = result.current.adventure!;
+    const sourceTurnId = saved.messages[0].id;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(saved.activeState.memoryProposals).toEqual(expect.arrayContaining([
+      expect.objectContaining({ storyCardType: "relationship", sourceTurnId, relationship: { characterIds: ["dara", "mira"] } }),
+      expect.objectContaining({ proposedType: "brainUpdate", sourceTurnId, targetId: "mira-brain" }),
+      expect.objectContaining({ proposedType: "plotEssentialsUpdate", sourceTurnId, targetId: "plot" }),
+    ]));
+    expect(saved.activeState.memoryProposals.some(p => p.title.includes("New horse"))).toBe(false);
+    expect(saved.messages[0].memoryEvaluation?.singlePass?.rejectedCount).toBe(1);
+  });
+
+  it("accepts NONE, and recovers one missing envelope without replay on reload", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(reply("Mira waits beside the gate."))
+      .mockResolvedValueOnce(reply("Mira picks up her hat.\n<memory_updates>\nS1\nNONE\n</memory_updates>"))
+      .mockResolvedValueOnce(reply("Mira walks away."))
+      .mockRejectedValueOnce(new Error("Disconnected"));
     let hook = setup();
-    await act(async () => { await hook.result.current.runtime.continueTurn(); await settleHttp(); await vi.advanceTimersByTimeAsync(120_000); });
-    vi.useRealTimers();
+    for (let i = 0; i < 2; i++) await act(async () => { await hook.result.current.runtime.continueTurn(); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => { await hook.result.current.runtime.continueTurn(); await settleHttp(); });
     await waitFor(() => expect(hook.result.current.runtime.memoryWork?.status).toBe("failed"));
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     const saved = normalizeAdventure(JSON.parse(JSON.stringify(vi.mocked(saveAdventure).mock.calls.at(-1)![0])));
-    expect(saved.messages.at(-1)?.memoryEvaluation?.status).toBe("failed");
-    expect(saved.activeState.apiCallTotals!.memoryEvaluation).toMatchObject({ requests: 1, failedRequests: 1, unreportedUsage: 1 });
-    hook.unmount(); hook = setup(saved); await act(async () => {});
-    expect(evaluations).toBe(1);
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    await act(async () => { await hook.result.current.runtime.continueTurn(); await settleHttp(); await vi.advanceTimersByTimeAsync(120_000); });
-    vi.useRealTimers();
-    await waitFor(() => expect(hook.result.current.runtime.memoryWork?.status).not.toBe("running"));
-    expect(evaluations).toBe(2);
-    expect(hook.result.current.adventure!.messages[0].memoryEvaluation?.status).toBe("failed");
-    await act(async () => { await hook.result.current.runtime.retryMemory(); });
-    expect(hook.result.current.adventure!.messages.filter(message => message.role === "assistant").every(message => message.memoryEvaluation?.status === "complete")).toBe(true);
-    expect(hook.result.current.adventure!.activeState.apiCallTotals!.memoryEvaluation).toMatchObject({ requests: 3, failedRequests: 1 });
+    expect(saved.messages.map(m => m.memoryEvaluation?.status)).toEqual(["complete", "failed", "pending"]);
+    expect(saved.activeState.apiCallTotals!.memoryRecovery).toMatchObject({ requests: 1, failedRequests: 1 });
+    hook.unmount(); hook = setup(saved);
+    await act(async () => { await settleHttp(); });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it("records corrections separately, including narration consumed before a failed correction", async () => {

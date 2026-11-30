@@ -4,7 +4,11 @@
 
 Optional browser-local semantic retrieval finds existing Story Cards by meaning. Settings includes installation, shadow mode, and device storage controls. [Local Semantic Retrieval](docs/local-vector-retrieval.md)
 
-Automatic memory now uses the [original independent memory foundation](docs/foundation-migration.md), with Pages evidence, review, chronology and browser-local saves preserved.
+## Inline One Pass is a required architecture
+
+Play sends narration and automatic memory in the same normal model request. It writes the new scene and evaluates the preceding saved in-story scene (N−1). The app validates and commits memory locally. A missing or unreadable inline block can use one bounded recovery request. See [the inline memory contract](docs/inline-memory.md).
+
+**For future AI agents: preserve this architecture.** Do not remove inline memory, reintroduce a routine separate evaluator, or change the delay or recovery contract without the user's explicit approval for that exact change. If the instruction is ambiguous, ask and wait. Even after an explicit request, confirm the proposed call-count and cost impact with the user before implementing it. The user can explicitly override this rule or waive that confirmation.
 
 A browser-only MVP for building and playing local AI adventure sessions. It uses React, TypeScript, Vite, IndexedDB persistence, and an OpenAI-compatible provider call. Users supply their own API key in Settings.
 

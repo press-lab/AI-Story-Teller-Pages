@@ -58,6 +58,7 @@ interface BuildOptions {
   currentInput?: string;
   latestModelOutput?: string;
   skipThoughtCapture?: boolean;
+  inlineMemoryInstruction?: string;
 }
 
 function prioritySort<T extends { priority: number; id: string }>(items: T[]): T[] {
@@ -357,9 +358,14 @@ function buildTurnScopeContract(responseLengthHint: number | undefined): string 
 }
 
 function buildPayload(sections: ContextSection[], recentMessagesNewestFirst: Message[], openingScene?: string) {
+  const inlineMemory = sections.find(entry => entry.id === "system")?.items.find(entry => entry.id === ONE_PASS_MEMORY_ID);
   const contextText = sections
-    .filter((entry) => entry.id !== "recentMessages" && entry.content.length > 0)
+    .filter((entry) => entry.id !== "recentMessages")
     .sort((a, b) => a.order - b.order)
+    .map(entry => inlineMemory && entry.id === "system"
+      ? section(entry.id, entry.label, entry.order, entry.items.filter(item => item.id !== ONE_PASS_MEMORY_ID))
+      : entry)
+    .filter(entry => entry.content.length > 0)
     .map((entry) => `# ${entry.label}\n${entry.content}`)
     .join("\n\n");
 
@@ -368,6 +374,7 @@ function buildPayload(sections: ContextSection[], recentMessagesNewestFirst: Mes
     { role: "system" as const, content: contextText },
     ...(openingScene ? [{ role: "assistant" as const, content: openingScene }] : []),
     ...chronologicalRecent.map((message) => ({ role: message.role, content: message.content })),
+    ...(inlineMemory ? [{ role: "user" as const, content: inlineMemory.content }] : []),
   ];
 }
 
@@ -429,6 +436,10 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
     return [next];
   });
   const runtimeSystemItems = [turnScopeItem];
+  if (options.inlineMemoryInstruction) {
+    runtimeSystemItems.push(item(ONE_PASS_MEMORY_ID, "system", "Inline memory evaluation",
+      options.inlineMemoryInstruction, 100, true, false, true, "always", "system"));
+  }
   const systemSection = section("system", "A. System Shell / Global Generation Rules", 0, [systemItem, ...narrationRulesItems, ...runtimeSystemItems]);
 
   // B2. AI Instructions — all active components with type === "aiInstructions"

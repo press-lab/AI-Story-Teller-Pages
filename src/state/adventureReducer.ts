@@ -1276,8 +1276,9 @@ function reduceAdventure(state: Adventure, action: AdventureAction): Adventure {
       return next;
     }
     case "QUEUE_MEMORY_EVALUATION": {
+      const pipeline = action.pipeline ?? state.memoryDetectionSettings.pipeline ?? "singlePass";
       const next = touchAdventure(state, { messages: state.messages.map(message => message.id === action.sourceId && !message.memoryEvaluation
-        ? { ...message, memoryEvaluation: { pipeline: state.memoryDetectionSettings.pipeline ?? "singlePass", ...((state.memoryDetectionSettings.pipeline ?? "singlePass") === "singlePass" ? { revision: createId("memoryRevision") } : {}), turn: action.turn, status: "pending" as const, attempts: 0, completedGroups: [] } } : message) });
+        ? { ...message, memoryEvaluation: { pipeline, ...(pipeline === "singlePass" ? { revision: createId("memoryRevision") } : {}), turn: action.turn, status: "pending" as const, attempts: 0, completedGroups: [] } } : message) });
       return adventureReducer(next, { type: "RECORD_MEMORY_DIAGNOSTIC", entry: {
         id: createId("decision"), sourceId: action.sourceId, createdAt: nowIso(), stage: "independent", outcome: "evaluation_queued",
       } });

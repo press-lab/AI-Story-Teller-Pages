@@ -1,5 +1,11 @@
 # AI Story Teller Agent Guide
 
+## Required inline One Pass contract
+
+Read [the inline memory contract](docs/inline-memory.md) before changing Play or automatic memory. Normal Play must keep narration and automatic memory together in one provider request. Evaluate the previous saved in-story scene (N−1), commit locally, and allow one bounded recovery request when the inline block is missing or unreadable. Preserve the current Story Card, Relationship, Brain, Component, trigger, provenance, validation, and approval policies.
+
+**Future agents must get the user's explicit approval to remove or split inline memory, change the source delay, or change the recovery contract.** If intent is ambiguous, ask and wait. For an explicit request, state the exact architecture and call-count change and obtain a second confirmation before editing. The user can explicitly override this rule or waive the second confirmation. A general refactor, performance task, reliability fix, test failure, or provider change is insufficient authorization.
+
 ## Architecture
 
 This is a browser-only React + TypeScript + Vite app. There is no backend. Adventure data is persisted in IndexedDB through `src/db/adventureDb.ts`. Tiny user configuration, including the runtime API key, is stored in localStorage through `src/hooks/useLocalStorage.ts`.
@@ -47,7 +53,7 @@ Do not directly mutate adventure objects in components, trigger engines, importe
 - Context Preview must match the provider payload returned by `buildContext`. Empty sections are excluded from the payload but always present in `result.sections`.
 - `ContextBuildResult.pendingProposals` exposes pending Memory Proposals for the UI. These are never included in the model payload.
 - AI-generated memory updates must go through `src/memory/applyAIMemoryUpdate.ts` and then through reducer actions.
-- Independent `runMemoryCycle()` evaluation is authoritative for automatic memory. One strict shared assessment per source decides all qualifying Plot, existing Story Card and Brain targets plus whether additional semantic discovery is needed. Keep four independently committed groups; cache successful assessments, generated drafts and completed reviews against actual evidence/reference/control dependencies. Missing/malformed fields are unfinished work, never an implicit discovery skip. Plot Essentials requires `autoUpdate === true`. Protected non-Story-Card targets force review. Story Cards use saved category approval preferences and evidence/placement checks. Never mutate AI Instructions or Author's Note from this evaluator. See `docs/foundation-migration.md`.
+- Inline One Pass is authoritative for automatic memory in Play. The reducer validates and commits the results. Independent evaluation remains available for explicit legacy work.
 - AI must not mutate AI Instructions, Author's Note, provider config, trigger definitions, quest definitions, raw imports, or the system shell.
 - Memory Inbox proposals live in `activeState.memoryProposals`; approving/rejecting/ignoring proposals must go through reducer actions.
 - Do not add silent stubs. If a feature is incomplete, label it clearly in both code and UI.
@@ -69,13 +75,9 @@ Use `classifyMemory` in `src/memory/classificationPolicy.ts` when creating deter
 
 Do not add an opaque Memory Bank retrieval layer. A future Inspectable Memory Bank is acceptable only if it is a separate visible context surface with source turns, relevance reasons, token costs, usage metadata, and user controls for approve/edit/archive/delete.
 
-## Known Architecture Decision: Semantic Engine vs Memory Proposals
+## Automatic memory and compatibility
 
-Normal story → finalized saved source → one shared plot/card/Brain/discovery assessment → required targeted generation and conditional additional discovery → evidence validation → shared Memory Inbox → approval/application → existing context selection. The original-style engine owns this flow. The deterministic entity scanner only nominates reviewable identity candidates during discovery. Narrator envelopes are stripped for compatibility but do not apply memory. Compact batched evaluation remains an explicit Chronicle/legacy catch-up tool, not an automatic fallback.
-
-Each new narrator entry has optional `memoryEvaluation` metadata. Four independent groups (plot, existing cards, Brains, discovery) commit atomically against source evidence and destination snapshots. Complete groups cannot replay. Failed groups retain successful groups and target drafts/reviews. Automatic scheduling does not retry failed work. Explicit retry remains available; malformed assessments stop after one request without paid format repair or individual fallback. Deterministic identity nominations remain review-only even when semantic discovery is skipped. Pending/rejected/ignored suggestions are fact coverage, never canon or private knowledge. Shared conservative fact checks run before costly review, in ADD_MEMORY_PROPOSAL and against the latest destination at approval; fully covered approvals record a no-op, while partial overlap keeps the draft for edit/revalidation. Normal scheduling considers at most ten queued new sources per cadence window. No memory requests or historical replay run on adventure load. Explicit bounded evaluation/retry is available in Memory Suggestions → Decisions. Preserve legacy pending recovery and old exports.
-
-Memory calls use `sendMemoryCompletion`, current provider capability/reasoning controls and optional Responses transport. Do not impose JSON mode on arbitrary compatible endpoints. Keep October 24 source validation, multi-exchange evidence, accounting and GLM controls. Use real message IDs, not numeric turn strings, for independent proposals.
+Read [the inline memory contract](docs/inline-memory.md) for current automatic behavior. The independent foundation migration documents a historical architecture. Keep old exports, checkpoints, and explicit memory actions readable. Do not schedule old work on adventure load. Use the existing provider adapters and local evidence, placement, and approval checks.
 
 ## AI Generation Buttons (user-initiated)
 

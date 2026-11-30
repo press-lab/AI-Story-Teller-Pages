@@ -11,7 +11,7 @@ import { approximateTokenCount } from "../tokenizer/approximateTokenCount";
 vi.mock("../db/adventureDb", () => ({ saveAdventure: vi.fn(async () => undefined) }));
 vi.mock("../providers/openAICompatible", async original => ({ ...await original<typeof import("../providers/openAICompatible")>(), sendOpenAICompatibleChatCompletion: vi.fn() }));
 afterEach(() => { cleanup(); vi.useRealTimers(); });
-it.each(["plain", "legacy-envelope", "large-archive"])("reports independent offline request costs for twenty %s turns", async kind => {
+it.each(["plain", "legacy-envelope", "large-archive"])("reports inline offline request costs for twenty %s turns", async kind => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const a = createDefaultAdventure(); a.components = [];
   if (kind === "large-archive") {
@@ -19,7 +19,10 @@ it.each(["plain", "legacy-envelope", "large-archive"])("reports independent offl
     a.storyCards = Array.from({ length: 200 }, (_, i) => makeStoryCard({ title: `Distant history ${i}`, content: `Unrelated archived subject ${i}.`, type: "lore", memoryMode: "historical", keys: [`distant-${i}`] }));
   }
   const provider = vi.mocked(sendOpenAICompatibleChatCompletion); provider.mockReset();
-  provider.mockImplementation(async request => ({ content: request.memoryEvaluation ? mockAssessment(request.messages) : "Mira waits at the gate." + (kind === "legacy-envelope" ? '<memory_updates>{"updates":[]}</memory_updates>' : ""), raw: {} }));
+  provider.mockImplementation(async request => ({ content: "Mira waits at the gate." +
+    (request.messages.some(message => message.content.includes("[ONE-PASS MEMORY]"))
+      ? "<memory_updates>\nS1\nNONE\n</memory_updates>"
+      : kind === "legacy-envelope" ? '<memory_updates>{"updates":[]}</memory_updates>' : ""), raw: {} }));
   const hook = renderHook(() => {
     const [adventure, setAdventure] = useState<Adventure | undefined>(a);
     return useAdventureRuntime(adventure, setAdventure, { ...defaultModelConfig, apiKey: "offline-test" }, vi.fn(), vi.fn(), vi.fn(), async () => undefined, { pipeline: "legacy", enabled: true, generateContent: true, everyNTurns: 1 });
@@ -31,8 +34,8 @@ it.each(["plain", "legacy-envelope", "large-archive"])("reports independent offl
   const calls = provider.mock.calls.map(([request]) => request);
   const narration = calls.filter(request => !request.memoryEvaluation), evaluation = calls.filter(request => request.memoryEvaluation);
   expect(narration).toHaveLength(20);
-  expect(evaluation).toHaveLength(7);
-  expect(narration.every(request => !request.messages.some(message => message.content.includes("[ONE-PASS MEMORY]")))).toBe(true);
+  expect(evaluation).toHaveLength(0);
+  expect(narration.filter(request => request.messages.some(message => message.content.includes("[ONE-PASS MEMORY]")))).toHaveLength(19);
   expect(calls.every(request => !request.messages.some(message => message.content.includes("Unrelated archived subject")))).toBe(true);
   console.log("FOUNDATION_OFFLINE_COST", kind, JSON.stringify({ narration: narration.length, evaluation: evaluation.length,
     promptTokensEstimated: calls.reduce((sum, request) => sum + request.messages.reduce((count, message) => count + approximateTokenCount(message.content) + 8, 0), 0) }));

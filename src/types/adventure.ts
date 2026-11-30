@@ -1182,7 +1182,7 @@ export type AdventureAction =
   | { type: "FAIL_SINGLE_PASS_MEMORY_BATCH"; batchId: string; sourceIds: string[]; reason: string; stack?: string }
 
   | { type: "RECORD_MEMORY_DIAGNOSTIC"; entry: MemoryDiagnostic }
-  | { type: "QUEUE_MEMORY_EVALUATION"; sourceId: string; turn: number }
+  | { type: "QUEUE_MEMORY_EVALUATION"; sourceId: string; turn: number; pipeline?: MemoryPipelineMode }
   | { type: "STORE_MEMORY_ASSESSMENT_BATCH"; sources: MemoryAssessmentBatchSource[] }
   | { type: "CLAIM_MEMORY_EVALUATION"; sourceId: string; turn: number; manual?: boolean }
   | { type: "COMMIT_MEMORY_EVALUATION_GROUP"; source: { id: string; content: string }; group: MemoryEvaluationGroup; dependencies: Array<{ id: string; content: string }>; targets: MemoryTargetSnapshot[]; actions: AdventureAction[]; error?: string; revision?: string; discoveryCheckpoint?: MemoryDiscoveryCheckpoint; assessment?: MemoryAssessmentCheckpoint; groupWork?: MemoryGroupWork; decisionState?: string; brainBatch?: { enqueue: PendingBrainDelta[]; consumeKeys: string[] } }

@@ -473,7 +473,7 @@ function ProposalCard({ adventure, proposal, dispatch, onUpdate, onRegenerate }:
           }}>
           <option value="">CREATE — new Story Card</option>
           {proposal.targetId && !adventure.storyCards.some(card => card.id === proposal.targetId) && <option value={proposal.targetId}>Missing destination — choose another</option>}
-          {destinations.map(card => <option key={card.id} value={card.id}>APPEND — {card.title}{proposal.storyCardReview!.targetCandidates.includes(card.id) ? " (suggested)" : ""}</option>)}
+          {destinations.map(card => <option key={card.id} value={card.id}>APPEND — {card.title}{proposal.storyCardReview!.targetCandidates[0] === card.id ? " (recommended)" : proposal.storyCardReview!.targetCandidates.includes(card.id) ? " (suggested)" : ""}</option>)}
         </select></Field>
       </>}
       {!autonomous && proposal.proposedType === "storyCard" && !proposal.storyCardReview && <Field label="Story Card destination">

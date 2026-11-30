@@ -21,13 +21,15 @@ Only output changes supported by this turn and consistent with ALL supplied cano
 }
 
 /** A broken/truncated tail must never leak JSON into the story or discard good prose. */
-export function parseOnePassMemory(text: string): { story: string; updates: unknown[]; error?: string } {
+export function parseOnePassMemory(text: string): { story: string; updates: unknown[]; error?: string; envelope?: string } {
   const start = text.search(/<memory_(?:updates\b|[a-z]*$)/i);
   if (start < 0) return { story: text, updates: [], error: "Memory envelope missing; story preserved." };
   const story = text.slice(0, start).trimEnd();
   const tail = text.slice(start);
   const match = /^<memory_updates\s*>([\s\S]*?)<\/memory_updates>\s*$/i.exec(tail);
   if (!match || match[1].length > 16000) return { story, updates: [], error: "Incomplete or oversized memory envelope; story preserved." };
+  const envelope = match[1].trim();
+  if (/^S1(?=\s|:|$)/i.test(envelope)) return { story, updates: [], envelope };
   try {
     const parsed: unknown = JSON.parse(match[1]);
     if (!parsed || typeof parsed !== "object" || !("updates" in parsed) || !Array.isArray(parsed.updates) || parsed.updates.length > 4) throw new Error();

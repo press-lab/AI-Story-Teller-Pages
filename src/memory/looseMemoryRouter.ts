@@ -158,7 +158,7 @@ function hash(text: string): string {
 export function buildLooseFinding(a: Adventure, source: Source, op: LooseMemoryOperation, destination: LooseDestination): SinglePassMemoryFinding | undefined {
   const narrator = a.messages.find(m => m.id === source.sourceId);
   if (!narrator) return undefined;
-  const evidenceQuotes = [{ messageId: narrator.id, quote: narrator.content }];
+  const evidenceQuotes = [{ messageId: narrator.id, quote: op.evidenceQuote ?? narrator.content }];
   const kind = destination.category.category === "component" ? destination.category.subtype as SinglePassMemoryFinding["kind"] : destination.category.category;
   const base: SinglePassMemoryFinding = { kind, targetId: destination.targetId, title: op.subject, candidateOnly: kind === "storyCard"
     ? op.category === "unclassified" || destination.category.subtype === "character" || Boolean(destination.diagnostic)
@@ -207,7 +207,7 @@ export function buildLooseFinding(a: Adventure, source: Source, op: LooseMemoryO
   return normalizeSinglePassFinding(base, narrator.id, a);
 }
 /** Stage 5: existing source/finding validation and coverage, without persistence or paid work. */
-export function routeLooseMemoryOperations(a: Adventure, batch: PreparedSinglePassMemoryBatch, parsed: LooseMemoryParseResult): SinglePassMemoryBatchResult {
+export function routeLooseMemoryOperations(a: Adventure, batch: PreparedSinglePassMemoryBatch, parsed: LooseMemoryParseResult, options?: { requireEvidenceQuote?: boolean }): SinglePassMemoryBatchResult {
   const eligibleSubjects = new Set(eligibleAutonomousSubjects(a).map(card => card.id));
   return { sources: Object.entries(batch.outputAliases).map(([alias, manifest]) => {
     const checkpoint = batch.checkpoints.find(c => c.sourceId === manifest.sourceId)?.checkpoint;
@@ -270,6 +270,10 @@ export function routeLooseMemoryOperations(a: Adventure, batch: PreparedSinglePa
         ids.forEach(id => usedSubjects.add(id));
         result.findings.push(finding);
         result.findingIndexes!.push(op.ordinal);
+        continue;
+      }
+      if (options?.requireEvidenceQuote && (!op.evidenceQuote || !checkpoint?.sourceContent.includes(op.evidenceQuote))) {
+        result.rejected.push({ index: op.ordinal, reason: "Inline memory requires a verbatim quote from the older saved narration." });
         continue;
       }
       const finding = buildLooseFinding(a, source.value, op, destination.value);
