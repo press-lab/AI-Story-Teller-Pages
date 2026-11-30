@@ -3,7 +3,7 @@ import type { ResolveVectorCandidates } from "../retrieval/vectorService";
 import { routeLooseMemoryOperations } from "../memory/looseMemoryRouter";
 import { parseLooseMemoryOperations } from "../memory/looseMemoryParser";
 import { storyMemoryMessages } from "../memory/memoryEvidenceWindow";
-import { buildSinglePassMemoryMessages, prepareSinglePassMemoryBatch, type PreparedSinglePassMemoryBatch } from "../memory/singlePassMemory";
+import { buildInlineMemoryInstruction, inlineMemoryReferences, prepareSinglePassMemoryBatch, type PreparedSinglePassMemoryBatch } from "../memory/singlePassMemory";
 import { parseOnePassMemory } from "../memory/onePassMemory";
 import { buildContext, extractInlineThoughts } from "../contextBuilder/contextBuilder";
 import { runContinuityCheck, scanForRiskyClaims } from "../continuityLint";
@@ -86,39 +86,11 @@ export async function prepareNarrationContext(adventure: Adventure, mode: InputM
     || source.memoryEvaluation.attempts !== 0) return { context };
 
   const batch = await prepareSinglePassMemoryBatch(adventure, [source.id], { allowAutonomousDevelopment: true, autonomousSourceId: source.id });
-  const [policy, data] = buildSinglePassMemoryMessages(batch);
-  const input = JSON.parse(data.content) as unknown;
-  const shared = new Map(context.sections.flatMap(section => section.items.map(entry => [entry.id, entry] as const)));
-  // A shared reference must survive the final budget. Restore any references cut by the
-  // combined prompt, then rebuild until every omitted copy has a real counterpart.
-  for (;;) {
-    function shareReference(_key: string, value: unknown): unknown {
-      if (!value || typeof value !== "object" || Array.isArray(value)) return value;
-      const ref = value as { id?: string; title?: string; role?: string; content?: string };
-      const entry = ref.id ? shared.get(ref.id) : undefined;
-      if (!entry || !ref.content || entry.content !== ref.content) return value;
-      const { content, ...metadata } = ref;
-      return { ...metadata, sharedContext: ref.role
-        ? "Read the " + ref.role + " transcript message beginning " + JSON.stringify(content.slice(0, 80))
-        : "Read the supplied context entry titled " + entry.title };
-    }
-    const formatted = JSON.stringify(input, shareReference);
-    const combined = buildContext(adventure, { ...options, inlineMemoryInstruction:
-      `[ONE-PASS MEMORY]
-Write the next visible story scene first. Stop only the visible narration at the next playable beat. Then append exactly one hidden <memory_updates> block. Evaluate ONLY saved source S1 in the supplied references. The scene you just wrote and the newest player input are not evidence for S1. References with a sharedContext field point to text already supplied in this prompt. Write S1 on its own line, followed by the operations. After each operation except an explicitly authorized autonomous Lore operation, write Evidence: followed by a verbatim quote from the saved S1 narrator message. If nothing qualifies, write NONE after S1. Close with </memory_updates>.
-
-${policy.content}
-
-Memory input:
-${formatted}` });
-    const retained = new Map(combined.sections.flatMap(section => section.items.map(entry => [entry.id, entry.content] as const)));
-    const removed = [...shared].filter(([id, entry]) => retained.get(id) !== entry.content);
-    if (!removed.length) {
-      return combined.totalEstimatedTokens <= adventure.tokenBudgetSettings.maxContextTokens
-        ? { context: combined, batch } : { context };
-    }
-    for (const [id] of removed) shared.delete(id);
-  }
+  const inlineMemoryInstruction = buildInlineMemoryInstruction(adventure, batch, context);
+  const combined = buildContext(adventure, { ...options, inlineMemoryInstruction, inlineMemorySource: source,
+    inlineMemoryReferences: inlineMemoryReferences(adventure, batch) });
+  return combined.totalEstimatedTokens <= adventure.tokenBudgetSettings.maxContextTokens
+    ? { context: combined, batch } : { context };
 }
 
 interface ApplyProviderResponseOptions {

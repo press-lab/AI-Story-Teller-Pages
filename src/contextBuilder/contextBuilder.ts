@@ -59,6 +59,8 @@ interface BuildOptions {
   latestModelOutput?: string;
   skipThoughtCapture?: boolean;
   inlineMemoryInstruction?: string;
+  inlineMemorySource?: Message;
+  inlineMemoryReferences?: { id: string; title: string; content: string }[];
 }
 
 function prioritySort<T extends { priority: number; id: string }>(items: T[]): T[] {
@@ -358,12 +360,15 @@ function buildTurnScopeContract(responseLengthHint: number | undefined): string 
 }
 
 function buildPayload(sections: ContextSection[], recentMessagesNewestFirst: Message[], openingScene?: string) {
-  const inlineMemory = sections.find(entry => entry.id === "system")?.items.find(entry => entry.id === ONE_PASS_MEMORY_ID);
+  const systemItems = sections.find(entry => entry.id === "system")?.items ?? [];
+  const inlineMemory = systemItems.find(entry => entry.id === ONE_PASS_MEMORY_ID);
+  const isInlineReference = (entry: ContextItem) => entry.id.startsWith(ONE_PASS_MEMORY_ID + ":");
+  const inlineReferences = systemItems.filter(isInlineReference);
   const contextText = sections
     .filter((entry) => entry.id !== "recentMessages")
     .sort((a, b) => a.order - b.order)
     .map(entry => inlineMemory && entry.id === "system"
-      ? section(entry.id, entry.label, entry.order, entry.items.filter(item => item.id !== ONE_PASS_MEMORY_ID))
+      ? section(entry.id, entry.label, entry.order, entry.items.filter(item => item.id !== ONE_PASS_MEMORY_ID && !isInlineReference(item)))
       : entry)
     .filter(entry => entry.content.length > 0)
     .map((entry) => `# ${entry.label}\n${entry.content}`)
@@ -374,7 +379,7 @@ function buildPayload(sections: ContextSection[], recentMessagesNewestFirst: Mes
     { role: "system" as const, content: contextText },
     ...(openingScene ? [{ role: "assistant" as const, content: openingScene }] : []),
     ...chronologicalRecent.map((message) => ({ role: message.role, content: message.content })),
-    ...(inlineMemory ? [{ role: "user" as const, content: inlineMemory.content }] : []),
+    ...(inlineMemory ? [{ role: "user" as const, content: [inlineMemory.content, ...inlineReferences.map(ref => ref.title + "\n" + ref.content)].join("\n\n") }] : []),
   ];
 }
 
@@ -439,6 +444,10 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
   if (options.inlineMemoryInstruction) {
     runtimeSystemItems.push(item(ONE_PASS_MEMORY_ID, "system", "Inline memory evaluation",
       options.inlineMemoryInstruction, 100, true, false, true, "always", "system"));
+    for (const reference of options.inlineMemoryReferences ?? []) {
+      runtimeSystemItems.push(item(ONE_PASS_MEMORY_ID + ":" + reference.id, "system", reference.title,
+        reference.content, 0, false, false, true, "always", "system"));
+    }
   }
   const systemSection = section("system", "A. System Shell / Global Generation Rules", 0, [systemItem, ...narrationRulesItems, ...runtimeSystemItems]);
 
@@ -618,8 +627,10 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
     ? { id: "opening-scene", role: "assistant" as const, content: adventure.openingScene, createdAt: adventure.createdAt }
     : undefined;
   const recentMessages = selectedRecentMessages(adventure, openingSeed);
+  const inlineSource = options.inlineMemorySource;
+  if (inlineSource && !recentMessages.some(message => message.id === inlineSource.id)) recentMessages.push(inlineSource);
 
-  // Protect only the newest message (index 0 — current player input or last scene).
+  // Keep the newest message and the establishing source for inline memory.
   // Opening scene is treated as ordinary oldest assistant output and can be dropped under budget pressure.
   const recentMessageItems = recentMessages.map((message, index) =>
     item(
@@ -628,7 +639,7 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
       message.id === "opening-scene" ? "Opening Scene" : `${message.role} message ${index + 1}`,
       message.content,
       recentMessages.length - index,
-      index === 0,
+      index === 0 || message.id === inlineSource?.id,
       false,
       true,
       "always",

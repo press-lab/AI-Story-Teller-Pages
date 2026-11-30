@@ -331,6 +331,61 @@ export function buildSinglePassMemoryMessages(batch: PreparedSinglePassMemoryBat
   const policy = [POLICY, ...(hasArc ? [ARC_EVALUATION] : []), ...(hasAutonomous ? [AUTONOMOUS_DEVELOPMENT_POLICY] : [])].join("\n\n");
   return [{ role: "system", content: policy }, { role: "user", content: JSON.stringify({ ...batch.payload, outputAliases: batch.outputAliases }) }];
 }
+/** Inline uses the story prompt as its reference text. Keep the full extraction
+ * payload for explicit evaluation and recovery, and the full checkpoint locally. */
+export function buildInlineMemoryInstruction(a: Adventure, batch: PreparedSinglePassMemoryBatch,
+  context: import("../types/adventure").ContextBuildResult): string {
+  const manifest = batch.outputAliases.S1;
+  const { sourceId, checkpoint } = batch.checkpoints[0];
+  const visibleCardIds = new Set(context.sections.flatMap(section => section.items.map(item => item.id)));
+  const relevantCardIds = new Set([...visibleCardIds, ...Object.values(manifest.cards).map(card => card.id)]);
+  const names = new Map(a.storyCards.map(card => [card.id, card.title]));
+  const mentioned = (name: string) => Boolean(name) && checkpoint.sourceContent.toLowerCase().includes(name.toLowerCase());
+  const brains = Object.values(manifest.brains).flatMap(({ id }) => {
+    const brain = a.brains.find(entry => entry.id === id);
+    return brain ? [brain.characterName + (brain.updateCondition ? " — " + brain.updateCondition.slice(0, 240) : "")] : [];
+  });
+  const components = Object.values(manifest.plot).map(({ id, type }) => type + ": " + (a.components.find(c => c.id === id)?.title ?? ""));
+  const lore = Object.entries(manifest.lore ?? {}).filter(([, card]) => relevantCardIds.has(card.id)).slice(0, 12)
+    .map(([alias, card]) => alias + ": " + names.get(card.id));
+  const subjects = Object.entries(manifest.autonomousSubjects ?? {}).map(([alias, card]) => alias + ": " + names.get(card.id));
+  const participants = Object.entries(manifest.autonomousCharacters ?? {}).filter(([, card]) =>
+    relevantCardIds.has(card.id) || mentioned(names.get(card.id) ?? "")).map(([alias, card]) => alias + ": " + names.get(card.id));
+  // Preserve the established category policy while sharing the already-budgeted
+  // narration context. Only short destination labels supplement that context.
+  const [policy] = buildSinglePassMemoryMessages(batch);
+  return `[ONE-PASS MEMORY]
+Write the next visible story scene first. Then append exactly one hidden <memory_updates> block. Evaluate only the last in-story assistant message already supplied in the transcript, S1 (ID ${sourceId}). Skip out-of-character replies. The new scene and its player input are not evidence for S1. Use the narration context already supplied for canon and supporting references. Evaluate the Current Arc only when its Plan and State are supplied. Generate an autonomous event only when the matching subject reference is supplied. When a full card body is unavailable, propose the durable delta and name the likely card. The app checks the saved target locally.
+Write S1 on its own line, followed by the operations. After each operation except an authorized autonomous Lore operation, write Evidence: followed by a verbatim quote from the saved S1 narrator message. If nothing qualifies, write NONE after S1. Close with </memory_updates>.
+
+${policy.content}
+
+Eligible Brain targets: ${brains.join("; ") || "none"}
+Eligible Component targets: ${components.join("; ") || "none"}
+Relevant same-day Lore targets: ${lore.join("; ") || "none"}
+${subjects.length ? "Authorized autonomous subjects: " + subjects.join("; ") + "\nAutonomous Character aliases available in this prompt: " + (participants.join("; ") || "none") : ""}`.trimEnd();
+}
+
+/** Small optional references for features whose evidence is outside the ordinary narration context. */
+export function inlineMemoryReferences(a: Adventure, batch: PreparedSinglePassMemoryBatch) {
+  const manifest = batch.outputAliases.S1;
+  const arc = eligibleArc(a);
+  const references = arc && Object.values(manifest.plot).some(entry => entry.id === arc.state.id)
+    ? [{ id: arc.plan.id, title: "Current Arc Plan (memory evaluation only)", content: arc.plan.content }] : [];
+  for (const [alias, entry] of Object.entries(manifest.autonomousSubjects ?? {})) {
+    const reference = batch.payload.references[entry.reference] as {
+      title: string; content: string; approvedDevelopments?: { title: string; content: string }[];
+      consideredDevelopmentsNotCanon?: { title: string; content: string }[];
+    };
+    const recent = (events: { title: string; content: string }[] = []) =>
+      events.slice(0, 2).map(event => event.title + " — " + event.content.slice(0, 240)).join("\n");
+    references.push({ id: entry.id, title: "Autonomous subject " + alias + ": " + reference.title,
+      content: reference.content.slice(0, 400) + "\nEstablished recent developments:\n" + recent(reference.approvedDevelopments)
+        + "\nConsidered suggestions (not canon):\n" + recent(reference.consideredDevelopmentsNotCanon) });
+  }
+  return references;
+}
+
 const object = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const nonempty = (v: unknown): v is string => typeof v === "string" && Boolean(v.trim());
 const findingKeys = ["kind", "targetId", "title", "content", "brainPatch", "reason", "evidenceQuotes", "candidateOnly", "storyCardType", "operation", "memoryMode", "eventStatus", "suggestedTriggers", "participants", "identityChange", "destinationCandidates", "loreContinuation", "relationship", "autonomous"];

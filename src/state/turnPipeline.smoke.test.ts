@@ -82,7 +82,7 @@ function expectContextPreviewMatchesProviderPayload(result: ContextBuildResult) 
   const systemPayload = result.messages[0].content;
   for (const section of result.sections.filter((entry) => entry.id !== "recentMessages" && entry.content.length > 0)) {
     for (const entry of section.items) {
-      if (entry.id === "one-pass-memory") expect(result.messages.at(-1)?.content).toBe(entry.content);
+      if (entry.id === "one-pass-memory" || entry.id.startsWith("one-pass-memory:")) expect(result.messages.at(-1)?.content).toContain(entry.content);
       else expect(systemPayload).toContain(entry.content);
     }
   }

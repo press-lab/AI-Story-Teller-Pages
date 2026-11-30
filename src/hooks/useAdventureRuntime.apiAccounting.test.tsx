@@ -51,6 +51,27 @@ describe("actual HTTP call accounting", () => {
     expect(current.activeState.apiCallTotals!.memoryEvaluation).toBeUndefined();
   });
 
+  it("includes inline memory once when full card references would exceed the 35K budget", async () => {
+    const initial = createDefaultAdventure();
+    initial.tokenBudgetSettings.maxContextTokens = 35_000;
+    initial.storyCards = Array.from({ length: 8 }, (_, i) => makeStoryCard({
+      title: "Studio archive " + i, type: "lore", keys: ["studio"],
+      content: ("Unused archive transcript " + i + " describing earlier work. ").repeat(1400),
+    }));
+    const source = "Mira reserved the studio through Friday.";
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(reply(source))
+      .mockResolvedValueOnce(reply("Mira puts down her coat.\n<memory_updates>\nS1\nNONE\n</memory_updates>"));
+    const { result } = setup(initial);
+    await act(async () => { await result.current.runtime.submitTurn("I listen."); });
+    await act(async () => { await result.current.runtime.continueTurn(); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const payload = JSON.parse(fetchMock.mock.calls[1][1]!.body as string);
+    expect(payload.messages.filter((m: { content: string }) => m.content.includes("[ONE-PASS MEMORY]"))).toHaveLength(1);
+    expect(payload.messages.filter((m: { content: string }) => m.content.includes(source))).toHaveLength(1);
+    expect(result.current.adventure!.messages.find(m => m.content === source)?.memoryEvaluation?.status).toBe("complete");
+  });
+
   it("routes Relationship, Brain and Component updates and rejects evidence from the new scene", async () => {
     const initial = createDefaultAdventure();
     initial.storyCards = ["Mira", "Dara"].map(title => makeStoryCard({ id: title.toLowerCase(), title, type: "character", content: title + " is a researcher." }));
