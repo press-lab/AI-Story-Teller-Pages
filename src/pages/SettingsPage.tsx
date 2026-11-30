@@ -599,7 +599,7 @@ export function SettingsPage({
         {advanced && (
           <article className="panel settings-card">
             <h3>Memory Detection</h3>
-            <p className="muted">One Pass evaluates saved memory in the narration request. Missing or unreadable memory output can use one separate recovery request. Loading an adventure makes no memory requests.</p>
+            <p className="muted">Memory notes ride along with each story request. If three scenes in a row produce no notes, AIST sends one catch-up request for those scenes (up to 9 changes). Loading an adventure makes no memory requests.</p>
             <Field label="Memory evaluation API">
               <select value={activeSettings.semanticEvaluationSettings.memoryEvaluationApi ?? "chat"}
                 onChange={e => updateSemanticSettings({ memoryEvaluationApi: e.target.value as "chat" | "openaiResponses" })}>

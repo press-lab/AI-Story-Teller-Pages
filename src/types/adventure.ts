@@ -201,6 +201,8 @@ export interface MemoryEvaluationState {
   status: "pending" | "running" | "complete" | "failed" | "quarantined";
   attempts: number;
   completedGroups: MemoryEvaluationGroup[];
+  /** The inline turn for this source returned no readable notes. Waits for a quiet streak. */
+  inlineQuiet?: boolean;
   nextEligibleTurn?: number;
   lastError?: string;
 }
@@ -538,12 +540,14 @@ export interface TokenBudgetSettings {
   sectionBudgets: Partial<Record<ContextSectionKind, number>>;
 }
 
+export interface InlineMemoryStats { notes: number; quiet: number; unreadable: number; fallbacks: number; noStoryReasks: number }
+
 export interface MemoryRequestAttribution {
   batchSourceIds?: string[];
   batchId?: string;
   sourceId: string;
   group?: MemoryEvaluationGroup;
-  stage: "singlePass" | "assessment" | "generation" | "discovery" | "validation" | "repair" | "brainMaintenance";
+  stage: "singlePass" | "assessment" | "generation" | "discovery" | "validation" | "repair" | "brainMaintenance" | "fallback";
   attempt: number;
 }
 export interface ProviderConfig {
@@ -983,6 +987,8 @@ export interface ActiveState {
   lastMemoryRecoveryAttemptKind?: "fresh" | "retry";
   /** Successful story turns only: OOC messages and regeneration do not advance recovery. */
   memoryRecoveryStoryTurn?: number;
+  /** Inline note outcomes, shown in Memory Suggestions → Decisions. */
+  inlineMemoryStats?: InlineMemoryStats;
   apiCalls?: ApiCallRecord[];
   apiCallTotals?: Partial<Record<ApiCallPurpose, ApiCallTotals>>;
   /** Turn number when semantic evaluation last ran. */
@@ -1257,6 +1263,9 @@ export type AdventureAction =
   | { type: "SET_RESPONSE_LENGTH_HINT"; hint: number }
   | { type: "RECORD_API_CALL"; record: ApiCallRecord }
   | { type: "ADVANCE_MEMORY_RECOVERY_TURN" }
+  | { type: "MARK_MEMORY_SOURCE_QUIET"; sourceId: string; reason: "no_notes" | "unreadable_notes" }
+  | { type: "RESOLVE_QUIET_MEMORY_SOURCES"; beforeSourceId: string }
+  | { type: "COUNT_INLINE_MEMORY_OUTCOME"; outcome: keyof InlineMemoryStats }
   | { type: "QUEUE_MEMORY_RECOVERY"; messageId: string; turn: number; cause?: string }
   | { type: "CLAIM_MEMORY_RECOVERY"; turn: number; sources?: Array<{ id: string; content: string }> }
   | { type: "FAIL_MEMORY_RECOVERY"; sources: Array<{ id: string; content: string }>; turn: number; error: string }

@@ -1,3 +1,4 @@
+import { isMemoryNoteLine } from "./looseMemoryParser";
 import { memoryEvidenceWindow } from "./memoryEvidenceWindow";
 import { matchingStoryCardEntities } from "./storyCardEntities";
 import { STORY_CARD_MEMORY_CHECK, STORY_CARD_OUTPUT_SCHEMA, makeStoryCardSuggestion } from "./storyCardSuggestions";
@@ -6,6 +7,94 @@ import { createId, nowIso } from "../utils/id";
 
 export const ONE_PASS_MEMORY_ID = "one-pass-memory";
 export const MEMORY_OUTPUT_RESERVE = 1400;
+
+export interface SplitMemoryNotes {
+  /** What the player sees. */
+  story: string;
+  /** Readable note lines (and any Evidence: lines), joined with \n, for the loose parser. */
+  notesText: string;
+  /** Lines that looked like notes, readable or not. */
+  noteCount: number;
+  /** Note-like lines removed because they could not be read. */
+  strippedLines: string[];
+}
+
+const NOTE_LIMIT = 600;
+// Wrapper debris from the old envelope contract: tags, S1, NONE, alone or together on one line.
+const wrapperLine = (line: string) => /^(?:<\/?memory_updates\s*>\s*)*(?:S1\b\s*:?\s*)?(?:NONE[.!]?)?(?:\s*<\/?memory_updates\s*>)*$/i.test(line);
+const evidenceLine = (line: string) => /^Evidence:/i.test(line);
+// A bracketed line that names a memory label but cannot be parsed. Never shown as story.
+const unreadableNoteLine = (line: string) => /^[([{]\s*(?:brain|thoughts?|lore|event|story\s*card|storycard|character|location|place|object|relationship|custom|plot\s*essentials|plotessentials|current\s*arc|currentarc|component)\b[^\n]*[:=]/i.test(line);
+
+function readNote(lines: string[], index: number): { note?: string; unreadable?: string; next: number } {
+  const line = lines[index].trim().replace(/^S1\s*:?\s+(?=[([{])/i, "");
+  if (isMemoryNoteLine(line) && !(line.startsWith("(") && !line.includes(")"))) return { note: line, next: index + 1 };
+  if (/^\(/.test(line) && !line.includes(")")) {
+    // A note may wrap onto following lines until it closes. Otherwise close it at the end of its line.
+    let joined = line, next = index + 1;
+    while (next < lines.length && lines[next].trim() && joined.length <= NOTE_LIMIT && !joined.includes(")")
+      && !isMemoryNoteLine(lines[next])) joined += " " + lines[next++].trim();
+    if (joined.includes(")") && joined.length <= NOTE_LIMIT && isMemoryNoteLine(joined)) return { note: joined, next };
+    if (isMemoryNoteLine(line + ")")) return { note: line + ")", next: index + 1 };
+  }
+  if (unreadableNoteLine(line)) return { unreadable: line, next: index + 1 };
+  return { next: index };
+}
+
+/** Notes come first, then the story. Reads forgivingly and never returns note text as story. */
+export function splitLeadingMemoryNotes(text: string): SplitMemoryNotes {
+  const value = text.replace(/^﻿/, "").replace(/[​-‍⁠﻿]/g, "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "");
+  const notes: string[] = [];
+  const strippedLines: string[] = [];
+  let noteCount = 0;
+  const take = (lines: string[], index: number) => {
+    const trimmed = lines[index].trim();
+    if (!trimmed || wrapperLine(trimmed)) return index + 1;
+    if (evidenceLine(trimmed)) { if (notes.length) notes.push(trimmed); return index + 1; }
+    const read = readNote(lines, index);
+    if (read.note) { notes.push(read.note); noteCount++; }
+    else if (read.unreadable) { strippedLines.push(read.unreadable); noteCount++; }
+    return read.next;
+  };
+  let lines = value.split(/\r?\n/);
+  let start = 0;
+  while (start < lines.length) {
+    const next = take(lines, start);
+    if (next === start) break;
+    start = next;
+  }
+  lines = lines.slice(start);
+  // Leak guard: an old-style trailing envelope or stray tag never reaches the player.
+  const partialTag = /<\/?memory_(?:updates\b|[a-z]*\s*$)/i;
+  const envelope = lines.findIndex(line => partialTag.test(line));
+  if (envelope >= 0) {
+    const tail = lines.slice(envelope).join("\n").replace(/<\/?memory_updates\s*>/gi, "\n").split(/\r?\n/);
+    const head = lines[envelope].split(partialTag)[0];
+    lines = [...lines.slice(0, envelope), ...(head.trim() ? [head] : [])];
+    for (let index = 0; index < tail.length;) index = Math.max(index + 1, take(tail, index));
+  }
+  // A trailing run of notes after the story is removed too, keeping readable notes.
+  let end = lines.length;
+  const trailing: string[] = [];
+  while (end > 0) {
+    const trimmed = lines[end - 1].trim();
+    if (!trimmed || wrapperLine(trimmed) || evidenceLine(trimmed) || isMemoryNoteLine(trimmed) || unreadableNoteLine(trimmed)) {
+      trailing.unshift(lines[--end]);
+    } else break;
+  }
+  if (trailing.some(line => line.trim())) {
+    lines = lines.slice(0, end);
+    for (let index = 0; index < trailing.length;) index = Math.max(index + 1, take(trailing, index));
+  }
+  return { story: lines.join("\n").trim(), notesText: notes.join("\n"), noteCount, strippedLines };
+}
+
+/** At least three words of prose that are not themselves note lines. */
+export function hasVisibleStory(story: string): boolean {
+  const prose = story.split(/\r?\n/).filter(line => line.trim() && !isMemoryNoteLine(line) && !wrapperLine(line.trim()));
+  return prose.join(" ").trim().split(/\s+/).filter(Boolean).length >= 3;
+}
 
 export function onePassMemoryInstruction(brains: BrainEntry[], categories: string[], includeStoryCards = true): string {
   return `[ONE-PASS MEMORY]

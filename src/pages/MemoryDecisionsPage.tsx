@@ -68,6 +68,8 @@ export function MemoryDecisionsPage({ adventure, onSuggestions, onEvaluateMemory
       }}>Clear saved debug history</button>
     </>}
     <MemoryCostSummary adventure={adventure} />
+    {(() => { const s = adventure.activeState.inlineMemoryStats ?? { notes: 0, quiet: 0, unreadable: 0, fallbacks: 0, noStoryReasks: 0 };
+      return <p className="muted">Inline notes {s.notes} Â· quiet {s.quiet} Â· unreadable {s.unreadable} Â· catch-up requests {s.fallbacks} Â· story re-asks {s.noStoryReasks}</p>; })()}
     <p>Automatic memory evaluates the previous saved scene in the narration request. Explicit Retry uses the evaluation path saved on the source.</p>
     {backgroundProviderConfigIssue(adventure) && <p role="alert">{backgroundProviderConfigIssue(adventure)}</p>}
     <p>Observed pipeline decisions. Zero candidates does not explain what the model considered important. Diagnostics retain the latest 600 events; older stages may be unavailable.</p>
@@ -106,7 +108,7 @@ export function MemoryDecisionsPage({ adventure, onSuggestions, onEvaluateMemory
         {message.memoryEvaluation?.singlePass && !message.memoryEvaluation.archivedMemoryHistoryId && <div>
           <h3>Single-pass evaluation</h3>
           <p>Batch: {message.memoryEvaluation.singlePass.batchId}. Source: {message.memoryEvaluation.status === "failed" ? "evaluation failed" : message.memoryEvaluation.singlePass.reviewCount ? "awaiting review" : message.memoryEvaluation.status === "complete" ? (message.memoryEvaluation.singlePass.parsedCount ?? message.memoryEvaluation.archivedFindingCount ?? message.memoryEvaluation.singlePass.findings.length) ? "evaluation complete" : "valid evaluation with zero findings" : "pending evaluation"}.</p>
-          <p>{message.memoryEvaluation.singlePass.parsedCount ?? message.memoryEvaluation.archivedFindingCount ?? message.memoryEvaluation.singlePass.findings.length} returned · {message.memoryEvaluation.singlePass.acceptedCount} accepted · {message.memoryEvaluation.singlePass.suppressedCount} suppressed · {message.memoryEvaluation.singlePass.rejectedCount} rejected · {message.memoryEvaluation.singlePass.reviewCount} review required.</p>
+          <p>{message.memoryEvaluation.singlePass.parsedCount ?? message.memoryEvaluation.archivedFindingCount ?? message.memoryEvaluation.singlePass.findings.length} returned ï¿½ {message.memoryEvaluation.singlePass.acceptedCount} accepted ï¿½ {message.memoryEvaluation.singlePass.suppressedCount} suppressed ï¿½ {message.memoryEvaluation.singlePass.rejectedCount} rejected ï¿½ {message.memoryEvaluation.singlePass.reviewCount} review required.</p>
           {message.memoryEvaluation.singlePass.findings.map((f, i) => <details key={i}><summary>{f.kind}: {f.title}</summary><p>{f.content ?? JSON.stringify(f.brainPatch)}</p><p>{f.reason}</p>{f.evidenceQuotes.map((q, j) => <blockquote key={j}>[{q.messageId}] {q.quote}</blockquote>)}</details>)}
           {Boolean(message.memoryEvaluation.singlePass.autonomousCharactersOmitted) && <p>{message.memoryEvaluation.singlePass.autonomousCharactersOmitted} Character Cards fell outside this requestâ€™s autonomous thought roster.</p>}
           {message.memoryEvaluation.singlePass.dispositions.map((d, i) => <p key={i}>Finding {d.index + 1}: {d.status}. {d.reason}</p>)}
@@ -204,8 +206,8 @@ function MemoryCostSummary({ adventure }: { adventure: Adventure }) {
     <table><thead><tr><th>Stage</th><th>HTTP requests</th></tr></thead><tbody>
       {Object.entries(summary.counts).map(([stage, count]) => <tr key={stage}><td>{stage}</td><td>{count}</td></tr>)}
     </tbody></table>
-    <p>{summary.unknownUsage ? "Unknown total" : summary.input} reported input tokens · {summary.cachedKnown === summary.requests && summary.requests ? summary.cached : "Unknown"} reported cached input tokens · {summary.unknownUsage ? "Unknown total" : summary.output} reported output tokens.</p>
-    <p>{summary.unknownUsage} requests with unknown usage · {summary.unpriced} requests with unpriced usage. {summary.priced ? `Estimated USD cost for ${summary.priced} priced requests: $${summary.estimatedCost.toFixed(6)}.` : "Estimated cost unavailable: no applicable verified provider/model tariff and complete cache usage."} Missing cache usage is unknown.</p>
+    <p>{summary.unknownUsage ? "Unknown total" : summary.input} reported input tokens ï¿½ {summary.cachedKnown === summary.requests && summary.requests ? summary.cached : "Unknown"} reported cached input tokens ï¿½ {summary.unknownUsage ? "Unknown total" : summary.output} reported output tokens.</p>
+    <p>{summary.unknownUsage} requests with unknown usage ï¿½ {summary.unpriced} requests with unpriced usage. {summary.priced ? `Estimated USD cost for ${summary.priced} priced requests: $${summary.estimatedCost.toFixed(6)}.` : "Estimated cost unavailable: no applicable verified provider/model tariff and complete cache usage."} Missing cache usage is unknown.</p>
     <p>Reasoning tokens: {summary.reasoning ?? "Unknown"}. Visible-output tokens: {summary.visibleOutput ?? "Unknown"}.</p>
     <p>Provider-reported USD cost: {summary.reportedCost === undefined ? "Unknown" : `$${summary.reportedCost.toFixed(6)}`}. Reported cost coverage: {summary.reportedCostKnown}/{summary.requests} requests.</p>
     <table><thead><tr>{["Purpose", "Model", "Provider host", "Status", "Prompt tokens", "Cached input tokens", "Completion tokens", "Reasoning tokens", "Visible-output tokens", "Reported USD cost", "Estimated USD cost", "HTTP seconds", "Local prompt seconds", "Local generation seconds"].map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>

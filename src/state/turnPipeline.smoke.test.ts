@@ -82,7 +82,7 @@ function expectContextPreviewMatchesProviderPayload(result: ContextBuildResult) 
   const systemPayload = result.messages[0].content;
   for (const section of result.sections.filter((entry) => entry.id !== "recentMessages" && entry.content.length > 0)) {
     for (const entry of section.items) {
-      if (entry.id === "one-pass-memory" || entry.id.startsWith("one-pass-memory:")) expect(result.messages.at(-1)?.content).toContain(entry.content);
+      if (entry.id === "one-pass-memory" || entry.id.startsWith("one-pass-memory:")) expect(result.messages.slice(1).some(message => message.content.includes(entry.content))).toBe(true);
       else expect(systemPayload).toContain(entry.content);
     }
   }
@@ -93,7 +93,12 @@ function expectContextPreviewMatchesProviderPayload(result: ContextBuildResult) 
     .reverse()
     .map((item) => item.content);
   // Runtime instructions are part of the system section; recent messages still follow in order.
-  expect(result.messages.slice(1, 1 + recentItemsOldestFirst.length).map((message) => message.content)).toEqual(recentItemsOldestFirst);
+  // Inline memory rules sit before the newest message, and its reminder rides on the newest user message.
+  const inline = result.sections.flatMap(section => section.items).filter(item => item.id === "one-pass-memory" || item.id.startsWith("one-pass-memory:"));
+  const transcript = result.messages.slice(1).filter(message => !message.content.startsWith("[MEMORY NOTES]"))
+    .map(message => inline.reduce((content, item) => content.replace("\n\n" + item.content, ""), message.content))
+    .filter(content => !inline.some(item => item.content === content));
+  expect(transcript.slice(0, recentItemsOldestFirst.length)).toEqual(recentItemsOldestFirst);
 }
 
 describe("full turn smoke path", () => {

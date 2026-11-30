@@ -4,14 +4,14 @@ import { applyResponseLengthHint } from "../providers/narrationConfig";
 import { compareLocalContexts } from "../providers/localCacheDiagnostics";
 export { applyResponseLengthHint } from "../providers/narrationConfig";
 import { paintNarrationLoading } from "./paintNarrationLoading";
-import { prepareSinglePassMemoryBatch, runSinglePassMemoryBatch } from "../memory/singlePassMemory";
+import { FALLBACK_OPERATION_LIMIT, prepareSinglePassMemoryBatch, runSinglePassMemoryBatch } from "../memory/singlePassMemory";
 import { validateSinglePassSource } from "../memory/singlePassMemoryValidation";
 import { guardMemoryRequests } from "../providers/memoryCompletion";
 import { flushSync } from "react-dom";
 import { placementFingerprint } from "../memory/storyCardPlacement";
 import { evaluateStoryCardEntries } from "../memory/evaluateStoryCardEntries";
 import { subscribeApiCalls } from "../providers/apiCallAccounting";
-import { ONE_PASS_MEMORY_ID, MEMORY_OUTPUT_RESERVE, parseOnePassMemory } from "../memory/onePassMemory";
+import { ONE_PASS_MEMORY_ID, MEMORY_OUTPUT_RESERVE, splitLeadingMemoryNotes } from "../memory/onePassMemory";
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { buildContext } from "../contextBuilder/contextBuilder";
 import { saveAdventure } from "../db/adventureDb";
@@ -32,6 +32,7 @@ import {
   runTurnPipeline,
   prepareNarrationContext,
   beginVectorRetrieval,
+  QUIET_STREAK_LENGTH,
 } from "../state/turnPipeline";
 import {
   buildStoryResponseCorrectionMessages,
@@ -117,13 +118,14 @@ async function sendStoryCompletionWithGuard({
   playerInput: string;
 }): Promise<import("../state/turnPipeline").MockableProviderResponse> {
   const response = await sendOpenAICompatibleChatCompletion({ messages, config, purpose: "narration" });
-  const guard = evaluateStoryResponseGuard(response.content, responseLengthHint, playerInput);
+  // Notes describe the older scene. Only the story is checked and rewritten.
+  const original = splitLeadingMemoryNotes(response.content);
+  const guard = evaluateStoryResponseGuard(original.story, responseLengthHint, playerInput);
   if (!guard.needsCorrection) return response;
 
-  const originalMemory = parseOnePassMemory(response.content);
   const correctionMessages = buildStoryResponseCorrectionMessages({
     playerInput,
-    draft: originalMemory.story,
+    draft: original.story,
     wordLimit: guard.visibleWordLimit,
     reasons: guard.reasons,
   });
@@ -136,11 +138,10 @@ async function sendStoryCompletionWithGuard({
     purpose: "correction",
   });
   // Rewriting the new scene does not change the older memory source.
-  const correctedStory = parseOnePassMemory(corrected.content).story;
-  const content = originalMemory.envelope
-    ? `${correctedStory}\n<memory_updates>\n${originalMemory.envelope}\n</memory_updates>` : correctedStory;
+  const correctedStory = splitLeadingMemoryNotes(corrected.content).story;
+  const content = original.notesText ? original.notesText + "\n" + correctedStory : correctedStory;
   return { narrationRewritten: true, generation: corrected.generation, content, finishReason: corrected.finishReason,
-    memoryDiscarded: !originalMemory.envelope, usage: combineProviderUsage(response.usage, corrected.usage) };
+    usage: combineProviderUsage(response.usage, corrected.usage) };
 }
 
 function stripThinkTags(text: string): string {
@@ -326,15 +327,16 @@ export function useAdventureRuntime(
     return flushPendingBeforeContext(latest);
   }
 
-  function startSinglePassMemory(initial: Adventure, sourceIds: string[], recovery = false): Promise<void> {
+  function startSinglePassMemory(initial: Adventure, sourceIds: string[], mode: "manual" | "fallback" = "manual"): Promise<void> {
+    const fallback = mode === "fallback";
     if (memoryWorkerRef.current) {
       const epoch = memoryEpochRef.current;
       return memoryWorkerRef.current.promise.then(() => {
-        if (memoryEpochRef.current === epoch && adventureRef.current?.id === initial.id) return startSinglePassMemory(adventureRef.current, sourceIds, recovery);
+        if (memoryEpochRef.current === epoch && adventureRef.current?.id === initial.id) return startSinglePassMemory(adventureRef.current, sourceIds, mode);
       });
     }
     const selected = initial.messages.filter(m => sourceIds.includes(m.id) && m.memoryEvaluation?.pipeline === "singlePass"
-      && (recovery ? m.memoryEvaluation.status === "pending" && m.memoryEvaluation.attempts === 0
+      && (fallback ? Boolean(m.memoryEvaluation.inlineQuiet) && m.memoryEvaluation.status === "pending" && m.memoryEvaluation.attempts === 0
         : m.memoryEvaluation.status !== "complete")).slice(0, 3);
     if (!selected.length) return Promise.resolve();
     const epoch = memoryEpochRef.current;
@@ -366,13 +368,13 @@ export function useAdventureRuntime(
       let stage = "preparation";
       let batch: Awaited<ReturnType<typeof prepareSinglePassMemoryBatch>> | undefined;
       try {
-        if (recovery) {
+        if (fallback) {
           try { resolveMemoryEvaluationProviderConfig(initial, mergeProviderConfig(initial, providerSettingsRef.current)); }
           catch (error) {
             const failure = safeMemoryFailure(error);
             await persistActions(ids.map(sourceId => ({ type: "RECORD_MEMORY_DIAGNOSTIC" as const, entry: {
               id: createId("decision"), sourceId, createdAt: nowIso(), stage: "independent" as const,
-              requestStage: "repair" as const, outcome: "not_attempted" as const, failureCategory: failure.category,
+              requestStage: "fallback" as const, outcome: "not_attempted" as const, failureCategory: failure.category,
               failureCode: failure.code, reason: failure.message,
             } })));
             if (currentJob()) setMemoryWork({ adventureId: initial.id, status: "failed", sourceIds: ids, remaining: ids.length, error: failure.message });
@@ -389,12 +391,15 @@ export function useAdventureRuntime(
             initial = cleared;
           }
         }
-        batch = await prepareSinglePassMemoryBatch(initial, ids, { allowAutonomousDevelopment: recovery, autonomousSourceId: recovery ? ids[0] : undefined });
+        // A catch-up may develop autonomous subjects for the newest quiet scene only.
+        batch = await prepareSinglePassMemoryBatch(initial, ids, { allowAutonomousDevelopment: fallback, autonomousSourceId: fallback ? ids.at(-1) : undefined });
         if (!currentJob()) return;
-        const claimed = await persistActions([{ type: "CLAIM_SINGLE_PASS_MEMORY_BATCH", checkpoints: batch.checkpoints, manual: !recovery }]);
+        const claimed = await persistActions([{ type: "CLAIM_SINGLE_PASS_MEMORY_BATCH", checkpoints: batch.checkpoints, manual: !fallback },
+          ...(fallback ? [{ type: "COUNT_INLINE_MEMORY_OUTCOME" as const, outcome: "fallbacks" as const }] : [])]);
         if (!claimed || !currentJob() || !ids.every(id => claimed.messages.find(m => m.id === id)?.memoryEvaluation?.singlePass?.batchId === batch!.batchId)) return;
         stage = "processing";
-        const result = await runSinglePassMemoryBatch(claimed, guardMemoryRequests(mergeProviderConfig(claimed, providerSettingsRef.current), currentJob), batch, recovery);
+        const result = await runSinglePassMemoryBatch(claimed, guardMemoryRequests(mergeProviderConfig(claimed, providerSettingsRef.current), currentJob), batch,
+          fallback ? { stage: "fallback", operationLimit: FALLBACK_OPERATION_LIMIT } : { stage: "singlePass" });
         if (!currentJob()) return;
         // Pure local validation before reducer revalidation. It never starts further requests.
         for (const source of result.sources) validateSinglePassSource(claimed, source, batch.checkpoints.find(c => c.sourceId === source.sourceId)!.checkpoint);
@@ -522,9 +527,10 @@ export function useAdventureRuntime(
     if (ids.length) await evaluateMemorySources(ids.slice(0, 10));
   }
 
-  async function startPostTurnWork(snapshot: Adventure, memoryRecoverySourceId?: string) {
+  async function startPostTurnWork(snapshot: Adventure, memoryFallbackSourceIds: string[] = []) {
     const epoch = memoryEpochRef.current;
-    if (memoryRecoverySourceId) await startSinglePassMemory(snapshot, [memoryRecoverySourceId], true);
+    // One catch-up request covers a streak of quiet scenes. Never on load, idle or a timer.
+    if (memoryFallbackSourceIds.length === QUIET_STREAK_LENGTH) await startSinglePassMemory(snapshot, memoryFallbackSourceIds, "fallback");
     if (epoch !== memoryEpochRef.current || adventureRef.current?.id !== snapshot.id) return;
     const latest = adventureRef.current;
     void startSemanticEvaluation(latest);
@@ -625,7 +631,7 @@ export function useAdventureRuntime(
       setSaveStatus("saved");
       isNarratingRef.current = false;
       adventureRef.current = next;
-      if (mode !== "comms") void startPostTurnWork(next, result.memoryRecoverySourceId);
+      if (mode !== "comms") void startPostTurnWork(next, result.memoryFallbackSourceIds);
       return true;
     } catch (providerError) {
       const errMsg = providerError instanceof Error ? providerError.message : "Provider request failed.";
@@ -704,7 +710,7 @@ export function useAdventureRuntime(
       setSaveStatus("saved");
       isNarratingRef.current = false;
       adventureRef.current = next;
-      void startPostTurnWork(next, result.memoryRecoverySourceId);
+      void startPostTurnWork(next, result.memoryFallbackSourceIds);
     } catch (providerError) {
       setError(providerError instanceof Error ? providerError.message : "Continue failed.");
       const failed = publishHistorySnapshot(mergeQueuedUpdates(adventure));
@@ -739,7 +745,8 @@ export function useAdventureRuntime(
       const lastUserMode = lastUserMessage?.inputMode;
       const retrieval = beginVectorRetrieval(resolveVectorCandidates, next, lastUser, lastUserMode);
       const semanticRetrieval = retrieval ? await retrieval : undefined;
-      const { context, batch } = await prepareNarrationContext(next, "story", { providerConfig: mergeProviderConfig(next, providerSettings), currentInput: lastUser, latestModelOutput: latestAssistantOutput(next), semanticRetrieval });
+      const regenOptions = { providerConfig: mergeProviderConfig(next, providerSettings), currentInput: lastUser, latestModelOutput: latestAssistantOutput(next), semanticRetrieval };
+      const { context, batch } = await prepareNarrationContext(next, "story", regenOptions);
       const sent = narrationContext(next, context, true);
       setContextResult(sent);
       setSentContext(semanticRetrieval ? { adventureId: next.id, context: sent } : undefined);
@@ -749,6 +756,7 @@ export function useAdventureRuntime(
         next.activeState.responseLengthHint,
         hiddenOutputReserveTokens(context),
       );
+      const regenerationBase = next;
       const response = await sendStoryCompletionWithGuard({
         messages: context.messages,
         config: regenConfig,
@@ -763,6 +771,12 @@ export function useAdventureRuntime(
         preProviderContext: context,
         incrementTurn: false,
         inlineMemoryBatch: batch,
+        reask: batch ? () => sendStoryCompletionWithGuard({
+          messages: buildContext(regenerationBase, regenOptions).messages,
+          config: regenConfig,
+          responseLengthHint: regenerationBase.activeState.responseLengthHint,
+          playerInput: lastUser,
+        }) : undefined,
       });
       next = applied.adventure;
       next = mergeQueuedUpdates(next, historyBaseline);
@@ -772,7 +786,7 @@ export function useAdventureRuntime(
       setSaveStatus("saved");
       isNarratingRef.current = false;
       adventureRef.current = next;
-      void startPostTurnWork(next, applied.memoryRecoverySourceId);
+      void startPostTurnWork(next, applied.memoryFallbackSourceIds);
     } catch (providerError) {
       setError(providerError instanceof Error ? providerError.message : "Regeneration failed.");
       const failed = publishHistorySnapshot(mergeQueuedUpdates(adventure));

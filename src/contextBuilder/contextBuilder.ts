@@ -24,6 +24,8 @@ import { approximateTokenCount } from "../tokenizer/approximateTokenCount";
 import { localPromptBudget } from "../providers/providerConfig";
 import { applyResponseLengthHint } from "../providers/narrationConfig";
 import { MEMORY_OUTPUT_RESERVE, ONE_PASS_MEMORY_ID } from "../memory/onePassMemory";
+
+const INLINE_REMINDER_ID = ONE_PASS_MEMORY_ID + ":reminder";
 import type { ProviderConfig } from "../types/adventure";
 import { matchPatterns } from "../triggers/matching";
 
@@ -58,7 +60,7 @@ interface BuildOptions {
   currentInput?: string;
   latestModelOutput?: string;
   skipThoughtCapture?: boolean;
-  inlineMemoryInstruction?: string;
+  inlineMemory?: { rules: string; reminder: string };
   inlineMemorySource?: Message;
   inlineMemoryReferences?: { id: string; title: string; content: string }[];
 }
@@ -362,8 +364,9 @@ function buildTurnScopeContract(responseLengthHint: number | undefined): string 
 function buildPayload(sections: ContextSection[], recentMessagesNewestFirst: Message[], openingScene?: string) {
   const systemItems = sections.find(entry => entry.id === "system")?.items ?? [];
   const inlineMemory = systemItems.find(entry => entry.id === ONE_PASS_MEMORY_ID);
+  const inlineReminder = systemItems.find(entry => entry.id === INLINE_REMINDER_ID);
   const isInlineReference = (entry: ContextItem) => entry.id.startsWith(ONE_PASS_MEMORY_ID + ":");
-  const inlineReferences = systemItems.filter(isInlineReference);
+  const inlineReferences = systemItems.filter(entry => isInlineReference(entry) && entry.id !== INLINE_REMINDER_ID);
   const contextText = sections
     .filter((entry) => entry.id !== "recentMessages")
     .sort((a, b) => a.order - b.order)
@@ -375,12 +378,22 @@ function buildPayload(sections: ContextSection[], recentMessagesNewestFirst: Mes
     .join("\n\n");
 
   const chronologicalRecent = [...recentMessagesNewestFirst].reverse();
-  return [
-    { role: "system" as const, content: contextText },
+  const transcript: Array<{ role: Message["role"]; content: string }> = [
     ...(openingScene ? [{ role: "assistant" as const, content: openingScene }] : []),
     ...chronologicalRecent.map((message) => ({ role: message.role, content: message.content })),
-    ...(inlineMemory ? [{ role: "user" as const, content: [inlineMemory.content, ...inlineReferences.map(ref => ref.title + "\n" + ref.content)].join("\n\n") }] : []),
   ];
+  if (inlineMemory) {
+    // The older transcript stays a stable cacheable prefix. Memory rules sit just before
+    // the newest message; the short reminder is the last thing the model reads.
+    const rules = { role: "user" as const, content: [inlineMemory.content, ...inlineReferences.map(ref => ref.title + "\n" + ref.content)].join("\n\n") };
+    transcript.splice(Math.max(0, transcript.length - 1), 0, rules);
+    const last = transcript.at(-1);
+    if (inlineReminder) {
+      if (last && last !== rules && last.role === "user") transcript[transcript.length - 1] = { ...last, content: last.content + "\n\n" + inlineReminder.content };
+      else transcript.push({ role: "user", content: inlineReminder.content });
+    }
+  }
+  return [{ role: "system" as const, content: contextText }, ...transcript];
 }
 
 function sourceToGeneratedBy(source: "manual" | "imported" | "generated" | undefined): ContextItem["generatedBy"] {
@@ -441,9 +454,11 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
     return [next];
   });
   const runtimeSystemItems = [turnScopeItem];
-  if (options.inlineMemoryInstruction) {
-    runtimeSystemItems.push(item(ONE_PASS_MEMORY_ID, "system", "Inline memory evaluation",
-      options.inlineMemoryInstruction, 100, true, false, true, "always", "system"));
+  if (options.inlineMemory) {
+    runtimeSystemItems.push(item(ONE_PASS_MEMORY_ID, "system", "Inline memory notes",
+      options.inlineMemory.rules, 100, true, false, true, "always", "system"));
+    runtimeSystemItems.push(item(INLINE_REMINDER_ID, "system", "Inline memory reminder",
+      options.inlineMemory.reminder, 100, true, false, true, "always", "system"));
     for (const reference of options.inlineMemoryReferences ?? []) {
       runtimeSystemItems.push(item(ONE_PASS_MEMORY_ID + ":" + reference.id, "system", reference.title,
         reference.content, 0, false, false, true, "always", "system"));

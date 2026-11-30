@@ -12,6 +12,8 @@ import { matchingStoryCardEntities, characterParticipants } from "./storyCardEnt
 import { generatedStoryCardTriggers } from "./resolveMemoryTarget";
 import { sameDayLoreCards } from "./datedLoreRouting";
 import { factsCovered, loreSubjectKey } from "./factCoverage";
+import { findSupportingSentence } from "./supportingSentence";
+import { UNSUPPORTED_NOTE_REASON } from "./singlePassMemoryValidation";
 
 const normalize = (s: string) => s.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const brainFields = ["thoughts", "currentState", "relationshipPressure", "emotionalInterpretation", "recentDevelopments", "notes"];
@@ -155,7 +157,7 @@ function hash(text: string): string {
   return (value >>> 0).toString(16);
 }
 /** Stage 4: internal IDs, patch fields, provenance and defaults are application-owned. */
-export function buildLooseFinding(a: Adventure, source: Source, op: LooseMemoryOperation, destination: LooseDestination): SinglePassMemoryFinding | undefined {
+export function buildLooseFinding(a: Adventure, source: Source, op: LooseMemoryOperation & { needsReview?: boolean }, destination: LooseDestination): SinglePassMemoryFinding | undefined {
   const narrator = a.messages.find(m => m.id === source.sourceId);
   if (!narrator) return undefined;
   const evidenceQuotes = [{ messageId: narrator.id, quote: op.evidenceQuote ?? narrator.content }];
@@ -166,6 +168,7 @@ export function buildLooseFinding(a: Adventure, source: Source, op: LooseMemoryO
     reason: (destination.targetId ? op.loreAppend?.reason : undefined) ?? destination.diagnostic ?? (destination.loreContinuation === "review" && destination.targetId
       ? "The subject and story day match an existing Lore card. Confirm that this continues the same event." : undefined) ?? (op.category === "unclassified" ? "Unclassified assignment recovered as focused Lore." : "Extracted factual candidate; narrator provenance attached locally."),
     evidenceQuotes, operation: destination.operation };
+  if (op.needsReview && kind === "storyCard") { base.candidateOnly = true; base.reason = UNSUPPORTED_NOTE_REASON; }
   if (kind === "storyCard" && destination.category.subtype === "lore" && !destination.targetId
     && a.storyCards.some(c => c.type !== "lore" && normalize(c.title) === normalize(op.subject))) {
     base.title = op.subject + ": " + op.content.split(/\s+/).slice(0, 8).join(" ");
@@ -207,7 +210,7 @@ export function buildLooseFinding(a: Adventure, source: Source, op: LooseMemoryO
   return normalizeSinglePassFinding(base, narrator.id, a);
 }
 /** Stage 5: existing source/finding validation and coverage, without persistence or paid work. */
-export function routeLooseMemoryOperations(a: Adventure, batch: PreparedSinglePassMemoryBatch, parsed: LooseMemoryParseResult, options?: { requireEvidenceQuote?: boolean }): SinglePassMemoryBatchResult {
+export function routeLooseMemoryOperations(a: Adventure, batch: PreparedSinglePassMemoryBatch, parsed: LooseMemoryParseResult, options?: { inferEvidence?: boolean }): SinglePassMemoryBatchResult {
   const eligibleSubjects = new Set(eligibleAutonomousSubjects(a).map(card => card.id));
   return { sources: Object.entries(batch.outputAliases).map(([alias, manifest]) => {
     const checkpoint = batch.checkpoints.find(c => c.sourceId === manifest.sourceId)?.checkpoint;
@@ -272,11 +275,19 @@ export function routeLooseMemoryOperations(a: Adventure, batch: PreparedSinglePa
         result.findingIndexes!.push(op.ordinal);
         continue;
       }
-      if (options?.requireEvidenceQuote && (!op.evidenceQuote || !checkpoint?.sourceContent.includes(op.evidenceQuote))) {
-        result.rejected.push({ index: op.ordinal, reason: "Inline memory requires a verbatim quote from the older saved narration." });
-        continue;
+      // Inline notes carry no required quote: the app finds an exact supporting sentence.
+      // Brain notes keep the whole narrator message as provenance.
+      let routed: LooseMemoryOperation & { needsReview?: boolean } = op;
+      if (options?.inferEvidence) {
+        const sourceContent = checkpoint?.sourceContent ?? "";
+        const given = op.evidenceQuote && sourceContent.includes(op.evidenceQuote) ? op.evidenceQuote : undefined;
+        if (op.category === "brain") routed = { ...op, evidenceQuote: given };
+        else {
+          const quote = given ?? findSupportingSentence(sourceContent, op.content);
+          routed = { ...op, evidenceQuote: quote, needsReview: !quote };
+        }
       }
-      const finding = buildLooseFinding(a, source.value, op, destination.value);
+      const finding = buildLooseFinding(a, source.value, routed, destination.value);
       if (!finding) result.rejected.push({ index: op.ordinal, reason: "Locally constructed finding failed schema validation." });
       else { result.findings.push(finding); result.findingIndexes!.push(op.ordinal); }
     }

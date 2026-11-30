@@ -88,6 +88,9 @@ export function validateSinglePassFinding(a: Adventure, sourceId: string, checkp
   return undefined;
 }
 /** Convert only locally validated deltas, through the existing proposal schema. */
+/** Inline card notes with no supporting sentence in the scene wait for review. */
+export const UNSUPPORTED_NOTE_REASON = "No supporting sentence found in the scene; review before saving.";
+
 export function toSinglePassProposal(a: Adventure, sourceId: string, checkpoint: SinglePassMemoryCheckpoint, f: SinglePassMemoryFinding): MemoryProposal {
   const ids = f.evidenceQuotes.map(q => q.messageId);
   const targetKind = f.kind === "brain" ? "brain" : f.kind === "storyCard" ? "storyCard" : "component";
@@ -98,6 +101,7 @@ export function toSinglePassProposal(a: Adventure, sourceId: string, checkpoint:
     .filter(e => ids.includes(e.id) && a.messages.some(m => m.id === e.id && m.role === "assistant"))) : undefined;
   const reviewReasons = [
     f.kind !== "storyCard" && f.candidateOnly ? "Uncertain finding or recovered metadata: " + f.reason : undefined,
+    f.kind === "storyCard" && f.candidateOnly && f.reason === UNSUPPORTED_NOTE_REASON ? UNSUPPORTED_NOTE_REASON : undefined,
     protectedTarget && f.kind !== "storyCard" ? "Protected memory destination." : undefined,
     meaningReason,
   ].filter((reason): reason is string => Boolean(reason));

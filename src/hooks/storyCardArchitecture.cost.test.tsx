@@ -19,10 +19,10 @@ it.each(["plain", "legacy-envelope", "large-archive"])("reports inline offline r
     a.storyCards = Array.from({ length: 200 }, (_, i) => makeStoryCard({ title: `Distant history ${i}`, content: `Unrelated archived subject ${i}.`, type: "lore", memoryMode: "historical", keys: [`distant-${i}`] }));
   }
   const provider = vi.mocked(sendOpenAICompatibleChatCompletion); provider.mockReset();
-  provider.mockImplementation(async request => ({ content: "Mira waits at the gate." +
-    (request.messages.some(message => message.content.includes("[ONE-PASS MEMORY]"))
-      ? "<memory_updates>\nS1\nNONE\n</memory_updates>"
-      : kind === "legacy-envelope" ? '<memory_updates>{"updates":[]}</memory_updates>' : ""), raw: {} }));
+  // Notes come first. The legacy variant also appends a stray old envelope, which must never cost a request.
+  provider.mockImplementation(async request => ({ content:
+    (request.messages.some(message => message.content.includes("[MEMORY NOTES]")) ? "(lore: Gate vigil = Mira waits at the gate.)\n" : "")
+    + "Mira waits at the gate." + (kind === "legacy-envelope" ? '<memory_updates>{"updates":[]}</memory_updates>' : ""), raw: {} }));
   const hook = renderHook(() => {
     const [adventure, setAdventure] = useState<Adventure | undefined>(a);
     return useAdventureRuntime(adventure, setAdventure, { ...defaultModelConfig, apiKey: "offline-test" }, vi.fn(), vi.fn(), vi.fn(), async () => undefined, { pipeline: "legacy", enabled: true, generateContent: true, everyNTurns: 1 });
@@ -35,7 +35,8 @@ it.each(["plain", "legacy-envelope", "large-archive"])("reports inline offline r
   const narration = calls.filter(request => !request.memoryEvaluation), evaluation = calls.filter(request => request.memoryEvaluation);
   expect(narration).toHaveLength(20);
   expect(evaluation).toHaveLength(0);
-  expect(narration.filter(request => request.messages.some(message => message.content.includes("[ONE-PASS MEMORY]")))).toHaveLength(19);
+  expect(narration.filter(request => request.messages.some(message => message.content.includes("[MEMORY NOTES]")))).toHaveLength(19);
+  expect(hook.result.current.memoryWork).toBeUndefined();
   expect(calls.every(request => !request.messages.some(message => message.content.includes("Unrelated archived subject")))).toBe(true);
   console.log("FOUNDATION_OFFLINE_COST", kind, JSON.stringify({ narration: narration.length, evaluation: evaluation.length,
     promptTokensEstimated: calls.reduce((sum, request) => sum + request.messages.reduce((count, message) => count + approximateTokenCount(message.content) + 8, 0), 0) }));

@@ -1267,7 +1267,7 @@ function reduceAdventure(state: Adventure, action: AdventureAction): Adventure {
           acceptedCount: dispositions.filter(d => d.status === "accepted").length, rejectedCount: dispositions.filter(d => d.status === "rejected").length,
           reviewCount: dispositions.filter(d => d.status === "review").length, suppressedCount: dispositions.filter(d => d.status === "suppressed").length };
         next = touchAdventure(next, { messages: next.messages.map(m => m.id === result.sourceId ? { ...m, memoryEvaluation: { ...m.memoryEvaluation!,
-          singlePass: saved, status: saved.status, lastError: failureReason } } : m) });
+          singlePass: saved, status: saved.status, lastError: failureReason, inlineQuiet: undefined } } : m) });
         if (MEMORY_DEBUG_LOGGING) next = adventureReducer(next, { type: "RECORD_MEMORY_DIAGNOSTIC", entry: { id: createId("decision"), sourceId: result.sourceId,
           createdAt: nowIso(), stage: "independent", requestStage: "singlePass", outcome: failureReason ? "evaluation_failed" : "evaluation_completed",
           reason: failureReason ?? (result.findings.length ? "All returned findings have recorded dispositions." : "Valid evaluation with zero findings."),
@@ -2222,6 +2222,38 @@ function reduceAdventure(state: Adventure, action: AdventureAction): Adventure {
       return touchAdventure(state, { activeState: { ...state.activeState,
         apiCalls: [record, ...calls.filter(call => call.id !== record.id)],
         apiCallTotals: { ...state.activeState.apiCallTotals, [record.purpose]: totals } } });
+    }
+    case "MARK_MEMORY_SOURCE_QUIET": {
+      const source = state.messages.find(message => message.id === action.sourceId);
+      const evaluation = source?.memoryEvaluation;
+      if (!evaluation || evaluation.status !== "pending" || evaluation.attempts !== 0 || evaluation.inlineQuiet) return state;
+      const next = touchAdventure(state, { messages: state.messages.map(message => message.id === action.sourceId
+        ? { ...message, memoryEvaluation: { ...evaluation, inlineQuiet: true } } : message) });
+      return adventureReducer(next, { type: "RECORD_MEMORY_DIAGNOSTIC", entry: {
+        id: createId("decision"), sourceId: action.sourceId, createdAt: nowIso(), stage: "inline", outcome: "evaluation_queued",
+        reason: action.reason === "unreadable_notes" ? "Inline notes were unreadable; source is quiet and waits for a quiet streak."
+          : "Inline reply had no notes; source is quiet and waits for a quiet streak.",
+      } });
+    }
+    case "RESOLVE_QUIET_MEMORY_SOURCES": {
+      const boundary = state.messages.findIndex(message => message.id === action.beforeSourceId);
+      if (boundary < 0) return state;
+      const resolved = state.messages.slice(0, boundary).filter(message => message.role === "assistant"
+        && message.memoryEvaluation?.inlineQuiet && message.memoryEvaluation.status === "pending" && message.memoryEvaluation.attempts === 0);
+      if (!resolved.length) return state;
+      const ids = new Set(resolved.map(message => message.id));
+      let next = touchAdventure(state, { messages: state.messages.map(message => ids.has(message.id)
+        ? { ...message, memoryEvaluation: { ...message.memoryEvaluation!, status: "complete" as const, inlineQuiet: undefined } } : message) });
+      for (const message of resolved) next = adventureReducer(next, { type: "RECORD_MEMORY_DIAGNOSTIC", entry: {
+        id: createId("decision"), sourceId: message.id, createdAt: nowIso(), stage: "inline", outcome: "evaluation_completed",
+        reason: "Quiet inline turn accepted as nothing to save.",
+      } });
+      return next;
+    }
+    case "COUNT_INLINE_MEMORY_OUTCOME": {
+      const stats = state.activeState.inlineMemoryStats ?? { notes: 0, quiet: 0, unreadable: 0, fallbacks: 0, noStoryReasks: 0 };
+      return touchAdventure(state, { activeState: { ...state.activeState,
+        inlineMemoryStats: { ...stats, [action.outcome]: stats[action.outcome] + 1 } } });
     }
     case "ADVANCE_MEMORY_RECOVERY_TURN":
       return touchAdventure(state, { activeState: { ...state.activeState,

@@ -105,7 +105,16 @@ function recognizableStart(raw: string): boolean {
   const prefix = /^([^:=\n]+):+/.exec(s.replace(/^[([{]\s*/, ""));
   return Boolean(prefix && (autonomousLabelVariant(prefix[1]) || Object.hasOwn(aliases, key(prefix[1].replace(/[.\s_-]+(?:create|new|update)$/i, "")))));
 }
-export function parseLooseMemoryOperations(text: string, allowedSourceAliases: readonly string[], options?: { inlineEvidence?: boolean }): LooseMemoryParseResult {
+/** True for one memory note line, bracketed or a bare `label: Subject = text`. */
+export function isMemoryNoteLine(line: string): boolean {
+  const s = decoration(line);
+  if (!s) return false;
+  if (/^[([{]/.test(s)) return recognizableStart(s);
+  const h = head(s);
+  return Boolean(h && h.label.category !== "unclassified" && /^[^=:]+:[^=]*=/.test(s));
+}
+/** tolerant: a malformed line is a rejected sibling, never a reason to fail the whole source. */
+export function parseLooseMemoryOperations(text: string, allowedSourceAliases: readonly string[], options?: { inlineEvidence?: boolean; tolerant?: boolean }): LooseMemoryParseResult {
   const result: LooseMemoryParseResult = { operations: [], evaluatedSources: [], diagnostics: [], incompleteSources: [] };
   const allowed = new Map(allowedSourceAliases.map(s => [s.toUpperCase(), s]));
   const evaluated = new Set<string>();
@@ -131,7 +140,7 @@ export function parseLooseMemoryOperations(text: string, allowedSourceAliases: r
   }
   const reject = (reason: string, sourceAlias = pendingSource, index = ordinal++) => {
     result.diagnostics.push({ sourceAlias, ordinal: index, reason });
-    if (sourceAlias) malformed.add(sourceAlias);
+    if (sourceAlias && !options?.tolerant) malformed.add(sourceAlias);
   };
   const flush = () => {
     if (!pending.length) return;
@@ -240,7 +249,9 @@ export function parseLooseMemoryOperations(text: string, allowedSourceAliases: r
     }
   }
   flush();
-  if ((incomplete || unfinishedFence) && current) malformed.add(current);
+  if ((incomplete || unfinishedFence) && current && !options?.tolerant) malformed.add(current);
+  // A single inline source needs no header: reading the notes is its evaluation.
+  if (options?.tolerant && allowedSourceAliases.length === 1) evaluated.add(allowedSourceAliases[0]);
   for (const alias of allowedSourceAliases) {
     const valid = result.operations.some(op => op.sourceAlias === alias);
     if (!evaluated.has(alias) || (malformed.has(alias) && !valid)) result.incompleteSources.push(alias);

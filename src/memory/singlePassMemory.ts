@@ -180,11 +180,15 @@ export async function prepareSinglePassMemoryBatch(a: Adventure, ids: readonly s
   }
   return { batchId, checkpoints, outputAliases, payload: { references, sources } };
 }
-const POLICY = `SINGLE PASS MEMORY EXTRACTION.
+// The category policy is shared by batch evaluation and inline notes. Only the
+// output grammar differs, so the batch prompt is reassembled byte-for-byte.
+const POLICY_INTRO = `SINGLE PASS MEMORY EXTRACTION.
 Identify meaningful NEW information in each supplied narrator source. Read canon and considered suggestions to avoid repetition. Keep distinct consequential facts separate. Return one short operation per fact:
 (category.subtype: Subject = New information)
-Group operations under S1, S2 or S3 in outputAliases source order. Write NONE under an evaluated source with no updates. Evaluate every source. Do not write JSON. Do not write analysis.
-Use names and topic titles. The application resolves destinations, evidence, triggers and internal operations locally.
+`;
+const BATCH_GROUPING = `Group operations under S1, S2 or S3 in outputAliases source order. Write NONE under an evaluated source with no updates. Evaluate every source. Do not write JSON. Do not write analysis.
+`;
+const POLICY_CATEGORIES = `Use names and topic titles. The application resolves destinations, evidence, triggers and internal operations locally.
 For Brain thoughts, the narrator source establishes the circumstances and character knowledge. A new private interpretation, decision, or intention may be generated from those circumstances even when that specific thought was never narrated. This exception does not authorize invented world events, completed actions, or knowledge.
 
 Categories:
@@ -240,7 +244,8 @@ component.plotEssentials: replacement premise, central conflict and persistent c
 component.immediateMomentum: replacement for an existing eligible immediate-momentum component; review required.
 Components must use the existing title and correct subtype. Never create components or edit narrationRules, aiInstructions, authorNote, memory or custom components.
 
-Examples:
+`;
+const BATCH_EXAMPLES = `Examples:
 S1
 (storyCard.lore.create: Rune tattoo production order = Fred and George agreed to produce 96 rune tattoos tomorrow.)
 (brain.thoughts: George Weasley = I think this could grow beyond individual customers.)
@@ -254,7 +259,8 @@ S2
 S3
 (storyCard.relationship: Elliot + Seth = Elliot withdrew the earlier agreement to share confidential research after their dispute.)
 
-Brain and Story Card subtypes may be omitted when using their defaults. lore: Topic = Information is also valid.
+`;
+const POLICY_QUALITY = `Brain and Story Card subtypes may be omitted when using their defaults. lore: Topic = Information is also valid.
 Private interpretation examples (illustrative, not established canon):
 Bad: (brain.recentDevelopments: Fred = Fair question, she's one of ours now by dating Press.)
 Good, ONLY if supported: (brain.thoughts: Fred = George is treating this like an acquisition attempt. Press seems happy; I'll watch for trouble without making his girlfriend an enemy.)
@@ -265,6 +271,9 @@ A justified existing Character correction:
 (storyCard.character.update: Eleanor Vale = Eleanor permanently lost her fire magic. || The experiment established this lasting loss.)
 
 Keep ordinary card deltas concise; length alone does not require manual review. Record only supported new facts, preserving claims, chronology, uncertainty and private knowledge boundaries. Plans remain plans; proposed agreements are not accepted agreements; future meetings have not occurred; attempts are not completed outcomes. Collaboration is not romance. Do not invent private reactions, permanent traits or facts to fill an empty source. Source attachment proves provenance, not semantic correctness. All extracted findings undergo local validation. Valid findings follow the user's configured auto-approval rules. Story Card protection, length, tentative wording, and supported Character profile changes do not independently require manual approval. Preserve explicit prior review decisions and evidence, placement, and chronology safeguards. Never invent certainty to bypass review.`;
+export const MEMORY_CATEGORY_RULES = POLICY_INTRO + POLICY_CATEGORIES + POLICY_QUALITY;
+export const BATCH_OUTPUT_FORMAT = BATCH_GROUPING + BATCH_EXAMPLES;
+const POLICY = POLICY_INTRO + BATCH_GROUPING + POLICY_CATEGORIES + BATCH_EXAMPLES + POLICY_QUALITY;
 const AUTONOMOUS_DEVELOPMENT_POLICY = `AUTONOMOUS WORLD DEVELOPMENT
 
 This section authorizes a separate kind of Lore generation. Ordinary memory extraction records established events. Autonomous development may establish new events outside the current foreground scene.
@@ -331,10 +340,19 @@ export function buildSinglePassMemoryMessages(batch: PreparedSinglePassMemoryBat
   const policy = [POLICY, ...(hasArc ? [ARC_EVALUATION] : []), ...(hasAutonomous ? [AUTONOMOUS_DEVELOPMENT_POLICY] : [])].join("\n\n");
   return [{ role: "system", content: policy }, { role: "user", content: JSON.stringify({ ...batch.payload, outputAliases: batch.outputAliases }) }];
 }
+export const INLINE_NOTE_LIMIT = 4;
+export const INLINE_OUTPUT_FORMAT = `OUTPUT FORMAT FOR MEMORY NOTES
+Begin your reply with the memory notes, one per line, then write the story.
+Each note: (label: Subject = New information)
+Labels are the category labels above, for example brain, lore, character, location, object, relationship, plotEssentials or storyCard.lore.autonomous. Optional || fields stay as described above.
+Write at most ${INLINE_NOTE_LIMIT} notes. Write no notes when nothing new is worth saving; then the reply is only the story.
+No tags, no S1 label, no NONE, no Evidence lines, no JSON. Nothing comes after the story.`;
+export const INLINE_MEMORY_REMINDER = "Reply format: first any memory notes about the earlier saved scene, one per line, or none if nothing new matters. Then write the story. Nothing after the story. Shape: (label: Subject = New information) lines, then the story.";
+
 /** Inline uses the story prompt as its reference text. Keep the full extraction
- * payload for explicit evaluation and recovery, and the full checkpoint locally. */
+ * payload for explicit evaluation and fallback, and the full checkpoint locally. */
 export function buildInlineMemoryInstruction(a: Adventure, batch: PreparedSinglePassMemoryBatch,
-  context: import("../types/adventure").ContextBuildResult): string {
+  context: import("../types/adventure").ContextBuildResult): { rules: string; reminder: string } {
   const manifest = batch.outputAliases.S1;
   const { sourceId, checkpoint } = batch.checkpoints[0];
   const visibleCardIds = new Set(context.sections.flatMap(section => section.items.map(item => item.id)));
@@ -353,17 +371,20 @@ export function buildInlineMemoryInstruction(a: Adventure, batch: PreparedSingle
     relevantCardIds.has(card.id) || mentioned(names.get(card.id) ?? "")).map(([alias, card]) => alias + ": " + names.get(card.id));
   // Preserve the established category policy while sharing the already-budgeted
   // narration context. Only short destination labels supplement that context.
-  const [policy] = buildSinglePassMemoryMessages(batch);
-  return `[ONE-PASS MEMORY]
-Write the next visible story scene first. Then append exactly one hidden <memory_updates> block. Evaluate only the last in-story assistant message already supplied in the transcript, S1 (ID ${sourceId}). Skip out-of-character replies. The new scene and its player input are not evidence for S1. Use the narration context already supplied for canon and supporting references. Evaluate the Current Arc only when its Plan and State are supplied. Generate an autonomous event only when the matching subject reference is supplied. When a full card body is unavailable, propose the durable delta and name the likely card. The app checks the saved target locally.
-Write S1 on its own line, followed by the operations. After each operation except an authorized autonomous Lore operation, write Evidence: followed by a verbatim quote from the saved S1 narrator message. If nothing qualifies, write NONE after S1. Close with </memory_updates>.
+  const hasArc = Object.values(manifest.plot).some(p => p.type === "currentArcState");
+  const policy = [MEMORY_CATEGORY_RULES, ...(hasArc ? [ARC_EVALUATION] : []), ...(subjects.length ? [AUTONOMOUS_DEVELOPMENT_POLICY] : [])].join("\n\n");
+  const rules = `[MEMORY NOTES]
+Evaluate only the last in-story assistant message already supplied in the transcript (ID ${sourceId}). Skip out-of-character replies. The new scene and its player input are not evidence for it. Use the narration context already supplied for canon and supporting references. Evaluate the Current Arc only when its Plan and State are supplied. Generate an autonomous event only when the matching subject reference is supplied. When a full card body is unavailable, propose the durable delta and name the likely card. The app checks the saved target locally.
 
-${policy.content}
+${policy}
+
+${INLINE_OUTPUT_FORMAT}
 
 Eligible Brain targets: ${brains.join("; ") || "none"}
 Eligible Component targets: ${components.join("; ") || "none"}
 Relevant same-day Lore targets: ${lore.join("; ") || "none"}
 ${subjects.length ? "Authorized autonomous subjects: " + subjects.join("; ") + "\nAutonomous Character aliases available in this prompt: " + (participants.join("; ") || "none") : ""}`.trimEnd();
+  return { rules, reminder: INLINE_MEMORY_REMINDER };
 }
 
 /** Small optional references for features whose evidence is outside the ordinary narration context. */
@@ -729,7 +750,32 @@ export function parseSinglePassMemoryCommands(text: string, aliases: PreparedSin
   return { sources: states.map(s => s.result) };
 }
 
-export async function runSinglePassMemoryBatch(a: Adventure, provider: ProviderConfig, batch: PreparedSinglePassMemoryBatch, recovery = false): Promise<SinglePassMemoryBatchResult> {
+export const FALLBACK_OPERATION_LIMIT = 9;
+export const FALLBACK_LIMIT_REASON = "Fallback limit of " + FALLBACK_OPERATION_LIMIT + " changes reached.";
+
+/** Keeps the first limit operations in reply order; later findings are recorded as rejected, never dropped. */
+export function applyOperationLimit(result: SinglePassMemoryBatchResult, limit: number, reason = FALLBACK_LIMIT_REASON): SinglePassMemoryBatchResult {
+  const ordinals = result.sources.flatMap(source => [
+    ...source.findings.map((_, i) => source.findingIndexes?.[i] ?? i),
+    ...(source.suppressedIndexes ?? []), ...source.rejected.map(r => r.index),
+  ]).filter((index, i, all) => index >= 0 && all.indexOf(index) === i).sort((x, y) => x - y);
+  const allowed = new Set(ordinals.slice(0, limit));
+  return { ...result, sources: result.sources.map(source => {
+    const indexes = source.findings.map((_, i) => source.findingIndexes?.[i] ?? i);
+    const over = indexes.filter(index => !allowed.has(index));
+    if (!over.length) return source;
+    return { ...source, findings: source.findings.filter((_, i) => allowed.has(indexes[i])),
+      findingIndexes: indexes.filter(index => allowed.has(index)),
+      rejected: [...source.rejected, ...over.map(index => ({ index, reason }))] };
+  }) };
+}
+
+export interface SinglePassMemoryRunOptions {
+  stage: "singlePass" | "fallback";
+  operationLimit?: number;
+}
+
+export async function runSinglePassMemoryBatch(a: Adventure, provider: ProviderConfig, batch: PreparedSinglePassMemoryBatch, options: SinglePassMemoryRunOptions = { stage: "singlePass" }): Promise<SinglePassMemoryBatchResult> {
   // An arc can change between async preparation and the saved claim. Remove stale
   // material from the request while retaining ordinary references and the claim.
   if (batch.checkpoints.some(({ checkpoint }) => checkpoint.arcReference && checkpoint.arcReference !== arcReferenceState(a))) {
@@ -755,7 +801,10 @@ export async function runSinglePassMemoryBatch(a: Adventure, provider: ProviderC
   config.memoryRequest = { ...config.memoryRequest!, batchId: batch.batchId, attempt: Math.max(1, ...batch.checkpoints.map(c => a.messages.find(m => m.id === c.sourceId)?.memoryEvaluation?.attempts ?? 1)) };
   const extractionLimit = Math.min(8192, Math.max(provider.maxOutputTokens || 0, 1024 + batch.checkpoints.length * 2048));
   config.maxOutputTokens = provider.connectionType === "local" ? Math.min(provider.maxOutputTokens, extractionLimit) : extractionLimit;
-  const response = await sendMemoryCompletion(a, config, buildSinglePassMemoryMessages(batch), recovery ? "repair" : "singlePass", recovery ? "memoryRecovery" : "memoryEvaluation");
+  const messages = buildSinglePassMemoryMessages(batch);
+  if (options.operationLimit) messages[0] = { ...messages[0], content: messages[0].content + "\n\nReturn at most " + options.operationLimit + " operations in total across all sources." };
+  const fallback = options.stage === "fallback";
+  const response = await sendMemoryCompletion(a, config, messages, fallback ? "fallback" : "singlePass", fallback ? "memoryRecovery" : "memoryEvaluation");
   let result: SinglePassMemoryBatchResult;
   try { result = parseSinglePassMemoryResponse(response.content, batch.checkpoints.map(s => s.sourceId), a, batch.outputAliases, batch); }
   catch (error) {
@@ -763,6 +812,7 @@ export async function runSinglePassMemoryBatch(a: Adventure, provider: ProviderC
     if (error instanceof Error) failure.stack = error.stack;
     throw failure;
   }
+  if (options.operationLimit) result = applyOperationLimit(result, options.operationLimit);
   return { ...result, usage: response.usage };
 }
 

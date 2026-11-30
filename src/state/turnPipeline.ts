@@ -4,7 +4,8 @@ import { routeLooseMemoryOperations } from "../memory/looseMemoryRouter";
 import { parseLooseMemoryOperations } from "../memory/looseMemoryParser";
 import { storyMemoryMessages } from "../memory/memoryEvidenceWindow";
 import { buildInlineMemoryInstruction, inlineMemoryReferences, prepareSinglePassMemoryBatch, type PreparedSinglePassMemoryBatch } from "../memory/singlePassMemory";
-import { parseOnePassMemory } from "../memory/onePassMemory";
+import { hasVisibleStory, splitLeadingMemoryNotes } from "../memory/onePassMemory";
+import { INLINE_NOTE_LIMIT } from "../memory/singlePassMemory";
 import { buildContext, extractInlineThoughts } from "../contextBuilder/contextBuilder";
 import { runContinuityCheck, scanForRiskyClaims } from "../continuityLint";
 import { evaluateTriggerRules, type TriggerEvaluationEvent } from "../triggers/triggerEngine";
@@ -57,7 +58,32 @@ export interface RunTurnPipelineResult {
   providerPayload: ChatMessage[];
   responseContent: string;
   continuityCorrected?: boolean;
-  memoryRecoverySourceId?: string;
+  /** Three quiet scenes in a row, oldest first. Empty unless a catch-up request is due. */
+  memoryFallbackSourceIds: string[];
+}
+
+/** The reply carried notes but no story. Nothing is saved; the scene is re-asked once without memory. */
+export class NoVisibleStoryError extends Error {
+  constructor(readonly notesText: string) {
+    super("The model returned no visible story. No memory was applied.");
+  }
+}
+
+export const QUIET_STREAK_LENGTH = 3;
+
+/** The newest unbroken run of quiet inline sources, oldest first, once it reaches the streak length. */
+export function quietStreakSources(a: Adventure): string[] {
+  const narrators = storyMemoryMessages(a).filter(message => message.role === "assistant").reverse();
+  const quiet = (e: Adventure["messages"][number]["memoryEvaluation"]) => Boolean(e?.inlineQuiet && e.status === "pending" && e.attempts === 0);
+  // The scene just written is still a plain pending source; it is not part of the streak.
+  const newest = narrators[0]?.memoryEvaluation;
+  const start = newest && !quiet(newest) && newest.status === "pending" && newest.attempts === 0 ? 1 : 0;
+  const streak: string[] = [];
+  for (const message of narrators.slice(start)) {
+    if (!quiet(message.memoryEvaluation)) break;
+    streak.push(message.id);
+  }
+  return streak.length >= QUIET_STREAK_LENGTH ? streak.slice(0, QUIET_STREAK_LENGTH).reverse() : [];
 }
 
 export function reduceActions(adventure: Adventure, actions: AdventureAction[]): Adventure {
@@ -86,8 +112,8 @@ export async function prepareNarrationContext(adventure: Adventure, mode: InputM
     || source.memoryEvaluation.attempts !== 0) return { context };
 
   const batch = await prepareSinglePassMemoryBatch(adventure, [source.id], { allowAutonomousDevelopment: true, autonomousSourceId: source.id });
-  const inlineMemoryInstruction = buildInlineMemoryInstruction(adventure, batch, context);
-  const combined = buildContext(adventure, { ...options, inlineMemoryInstruction, inlineMemorySource: source,
+  const inlineMemory = buildInlineMemoryInstruction(adventure, batch, context);
+  const combined = buildContext(adventure, { ...options, inlineMemory, inlineMemorySource: source,
     inlineMemoryReferences: inlineMemoryReferences(adventure, batch) });
   return combined.totalEstimatedTokens <= adventure.tokenBudgetSettings.maxContextTokens
     ? { context: combined, batch } : { context };
@@ -103,6 +129,8 @@ interface ApplyProviderResponseOptions {
   createdAt?: string;
   incrementTurn?: boolean;
   inlineMemoryBatch?: PreparedSinglePassMemoryBatch;
+  /** Re-asks the scene once without memory instructions when a reply has notes but no story. */
+  reask?: () => Promise<MockableProviderResponse>;
 }
 
 export async function applyProviderResponse({
@@ -115,17 +143,24 @@ export async function applyProviderResponse({
   createdAt,
   incrementTurn = true,
   inlineMemoryBatch,
-}: ApplyProviderResponseOptions): Promise<{ adventure: Adventure; responseContent: string; continuityCorrected: boolean; memoryRecoverySourceId?: string }> {
+  reask,
+}: ApplyProviderResponseOptions): Promise<{ adventure: Adventure; responseContent: string; continuityCorrected: boolean; memoryFallbackSourceIds: string[] }> {
   let next = adventure;
 
-  // Extract inline thought tags and memory tags from the response before the player sees it.
-  const memory = parseOnePassMemory(response.content);
-  if (response.memoryDiscarded) memory.error = "memory_draft_discarded: narration rewrite requires recovery of final story.";
-  if (memory.error && ["length", "max_tokens"].includes(response.finishReason ?? "")) {
-    memory.error = `provider_output_truncated: finish_reason=${response.finishReason}; ${memory.error}`;
+  // Memory notes come first and never reach the player. A reply with notes but no
+  // story keeps its notes for the old scene and re-asks the new scene once.
+  const first = splitLeadingMemoryNotes(response.content);
+  let story = extractInlineThoughts(first.story).cleanContent;
+  let reasked = false;
+  // A short reply is a valid story. Only a reply that spent itself on notes is re-asked.
+  if (first.noteCount ? !hasVisibleStory(story) : !story.trim()) {
+    if (!reask) throw new NoVisibleStoryError(first.notesText);
+    response = await reask();
+    story = extractInlineThoughts(splitLeadingMemoryNotes(response.content).story).cleanContent;
+    reasked = true;
+    if (!hasVisibleStory(story)) throw new Error("The model returned no visible story. No memory was applied.");
   }
-  const { cleanContent: thoughtCleanContent } = extractInlineThoughts(memory.story);
-  if (!thoughtCleanContent.trim()) throw new Error("The model returned no visible story. No memory was applied.");
+  const thoughtCleanContent = story;
   const rawContentForLint = thoughtCleanContent;
 
   // Continuity lint: scan for risky claims and, if found, run a targeted LLM check.
@@ -193,22 +228,38 @@ export async function applyProviderResponse({
     next = adventureReducer(next, { type: "INCREMENT_TURN" });
   }
 
-  let memoryRecoverySourceId: string | undefined;
+  if (reasked) next = adventureReducer(next, { type: "COUNT_INLINE_MEMORY_OUTCOME", outcome: "noStoryReasks" });
   if (inlineMemoryBatch) {
     const { sourceId, checkpoint } = inlineMemoryBatch.checkpoints[0];
-    const envelope = response.memoryDiscarded ? undefined : memory.envelope;
-    const parsed = envelope ? parseLooseMemoryOperations(envelope, ["S1"], { inlineEvidence: true }) : undefined;
-    const empty = /^S1\s+NONE[.!]?$/i.test(envelope ?? "");
-    if (!parsed || parsed.incompleteSources.length || (!parsed.operations.length && !empty)) {
-      memoryRecoverySourceId = sourceId;
-    } else {
-      const result = routeLooseMemoryOperations(next, inlineMemoryBatch, parsed, { requireEvidenceQuote: true });
+    const parsed = parseLooseMemoryOperations(first.notesText, ["S1"], { inlineEvidence: true, tolerant: true });
+    // Notes past the per-turn cap are recorded as rejected, never silently dropped.
+    for (const op of parsed.operations.slice(INLINE_NOTE_LIMIT)) parsed.diagnostics.push({ sourceAlias: "S1", ordinal: op.ordinal,
+      reason: "Inline note limit of " + INLINE_NOTE_LIMIT + " per turn reached." });
+    parsed.operations = parsed.operations.slice(0, INLINE_NOTE_LIMIT);
+    if (parsed.operations.length) {
+      const result = routeLooseMemoryOperations(next, inlineMemoryBatch, parsed, { inferEvidence: true });
       next = adventureReducer(next, { type: "CLAIM_SINGLE_PASS_MEMORY_BATCH", checkpoints: inlineMemoryBatch.checkpoints });
       next = adventureReducer(next, { type: "COMMIT_SINGLE_PASS_MEMORY_BATCH", batchId: inlineMemoryBatch.batchId,
         sources: [{ result: result.sources[0], checkpoint }] });
+      // An isolated quiet turn before readable notes means there was nothing to save.
+      next = adventureReducer(next, { type: "RESOLVE_QUIET_MEMORY_SOURCES", beforeSourceId: sourceId });
+      next = adventureReducer(next, { type: "COUNT_INLINE_MEMORY_OUTCOME", outcome: "notes" });
+    } else {
+      const unreadable = first.noteCount > 0;
+      next = adventureReducer(next, { type: "MARK_MEMORY_SOURCE_QUIET", sourceId, reason: unreadable ? "unreadable_notes" : "no_notes" });
+      next = adventureReducer(next, { type: "COUNT_INLINE_MEMORY_OUTCOME", outcome: unreadable ? "unreadable" : "quiet" });
     }
   }
-  return { adventure: next, responseContent: finalContent, continuityCorrected, memoryRecoverySourceId };
+  const memoryFallbackSourceIds = mode === "comms" ? [] : quietStreakSources(next);
+  return { adventure: next, responseContent: finalContent, continuityCorrected, memoryFallbackSourceIds };
+}
+
+/** Continue sends a cue as the final user message. With inline memory, the reminder rides on it. */
+export function withProviderCue(messages: ChatMessage[], cue: string | undefined, inlineReminderLast: boolean): ChatMessage[] {
+  if (!cue) return messages;
+  const last = messages.at(-1);
+  if (inlineReminderLast && last?.role === "user") return [...messages.slice(0, -1), { role: "user", content: cue + "\n\n" + last.content }];
+  return [...messages, { role: "user", content: cue }];
 }
 
 export function beginVectorRetrieval(
@@ -249,17 +300,21 @@ export async function runTurnPipeline({
   const vectorInput = currentInputForContext ?? (recordUserInput ? text : undefined);
   const retrieval = beginVectorRetrieval(resolveVectorCandidates, next, vectorInput, mode);
   const semanticRetrieval = retrieval ? await retrieval : undefined;
-  const { context: preProviderContext, batch } = await prepareNarrationContext(next, mode, {
+  const contextOptions: NarrationContextOptions = {
     providerConfig,
     semanticRetrieval,
     skipThoughtCapture: mode === "comms",
     currentInput: currentInputForContext ?? (recordUserInput ? text : undefined),
     latestModelOutput: latestAssistantOutput(next),
-  });
-  const providerPayload = providerCue
-    ? [...preProviderContext.messages, { role: "user" as const, content: providerCue }]
-    : preProviderContext.messages;
+  };
+  const { context: preProviderContext, batch } = await prepareNarrationContext(next, mode, contextOptions);
+  const providerPayload = withProviderCue(preProviderContext.messages, providerCue, Boolean(batch));
   const response = await sendChatCompletion(providerPayload, next, preProviderContext);
+  const snapshot = next;
+  const reask = batch ? async () => {
+    const plain = buildContext(snapshot, contextOptions);
+    return sendChatCompletion(withProviderCue(plain.messages, providerCue, false), snapshot, plain);
+  } : undefined;
 
   const applied = await applyProviderResponse({
     adventure: next,
@@ -271,6 +326,7 @@ export async function runTurnPipeline({
     createdAt,
     incrementTurn,
     inlineMemoryBatch: batch,
+    reask,
   });
   next = applied.adventure;
 
@@ -281,6 +337,6 @@ export async function runTurnPipeline({
     providerPayload,
     responseContent: applied.responseContent,
     continuityCorrected: applied.continuityCorrected,
-    memoryRecoverySourceId: applied.memoryRecoverySourceId,
+    memoryFallbackSourceIds: applied.memoryFallbackSourceIds,
   };
 }

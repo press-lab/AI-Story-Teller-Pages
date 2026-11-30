@@ -2,7 +2,7 @@
 
 ## Required inline One Pass contract
 
-Read [the inline memory contract](docs/inline-memory.md) before changing Play or automatic memory. Normal Play must keep narration and automatic memory together in one provider request. Evaluate the previous saved in-story scene (N−1), commit locally, and allow one bounded recovery request when the inline block is missing or unreadable. Preserve the current Story Card, Relationship, Brain, Component, trigger, provenance, validation, and approval policies.
+Read [the inline memory contract](docs/inline-memory.md) before changing Play or automatic memory. Normal Play must keep narration and automatic memory together in one provider request. The model writes memory notes for the previous saved in-story scene (N−1) before the story; the app reads them forgivingly and commits locally. A turn with no readable notes is quiet. After three quiet scenes in a row, one catch-up request covers those three scenes with at most 9 changes. There is no per-turn recovery request. Preserve the current Story Card, Relationship, Brain, Component, trigger, provenance, validation, and approval policies.
 
 **Future agents must get the user's explicit approval to remove or split inline memory, change the source delay, or change the recovery contract.** If intent is ambiguous, ask and wait. For an explicit request, state the exact architecture and call-count change and obtain a second confirmation before editing. The user can explicitly override this rule or waive the second confirmation. A general refactor, performance task, reliability fix, test failure, or provider change is insufficient authorization.
 
