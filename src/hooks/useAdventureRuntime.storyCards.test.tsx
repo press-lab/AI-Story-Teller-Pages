@@ -10,8 +10,6 @@ import { suggestionSourceValid } from "../memory/storyCardSuggestions";
 import { exportAdventureJson } from "../utils/json";
 import { buildContext } from "../contextBuilder/contextBuilder";
 import { useAdventureRuntime } from "./useAdventureRuntime";
-
-vi.mock("../state/turnRequestPolicy", () => ({ ALLOW_TURN_FOLLOW_UP_REQUESTS: true, CONTINUITY_CHECK_ENABLED: false }));
 import type { Adventure } from "../types/adventure";
 
 vi.mock("../db/adventureDb", () => ({ saveAdventure: vi.fn(async () => undefined) }));

@@ -680,5 +680,3 @@ it("retains a Moody lesson from the existing Character check as focused Lore wit
 // These legacy assertions inspect detailed logging. OFF contracts are tested separately.
 const debugLogging = vi.hoisted(() => ({ MEMORY_DEBUG_LOGGING: true }));
 vi.mock("../config/debugLogging", () => debugLogging);
-
-vi.mock("../state/turnRequestPolicy", () => ({ ALLOW_TURN_FOLLOW_UP_REQUESTS: true, CONTINUITY_CHECK_ENABLED: false }));

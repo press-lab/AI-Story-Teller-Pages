@@ -3,7 +3,6 @@ import type { MemoryDraftRequest } from "../types/adventure";
 import { applyResponseLengthHint } from "../providers/narrationConfig";
 import { compareLocalContexts } from "../providers/localCacheDiagnostics";
 export { applyResponseLengthHint } from "../providers/narrationConfig";
-import { ALLOW_TURN_FOLLOW_UP_REQUESTS } from "../state/turnRequestPolicy";
 import { paintNarrationLoading } from "./paintNarrationLoading";
 import { prepareSinglePassMemoryBatch, runSinglePassMemoryBatch } from "../memory/singlePassMemory";
 import { validateSinglePassSource } from "../memory/singlePassMemoryValidation";
@@ -120,10 +119,7 @@ async function sendStoryCompletionWithGuard({
   responseLengthHint: number;
   playerInput: string;
 }): Promise<import("../state/turnPipeline").MockableProviderResponse> {
-  const response = await sendOpenAICompatibleChatCompletion({
-    messages, config, purpose: "narration", retry: ALLOW_TURN_FOLLOW_UP_REQUESTS,
-  });
-  if (!ALLOW_TURN_FOLLOW_UP_REQUESTS) return response;
+  const response = await sendOpenAICompatibleChatCompletion({ messages, config, purpose: "narration" });
   const guard = evaluateStoryResponseGuard(response.content, responseLengthHint, playerInput);
   if (!guard.needsCorrection) return response;
 
@@ -635,8 +631,6 @@ export function useAdventureRuntime(
   }
 
   async function startPostTurnWork(snapshot: Adventure) {
-    // Manual memory actions enter their workers directly.
-    if (!ALLOW_TURN_FOLLOW_UP_REQUESTS) return;
     clearTimeout(assessmentIdleTimerRef.current);
     assessmentIdleTimerRef.current = undefined;
     const epoch = memoryEpochRef.current;
@@ -724,9 +718,7 @@ export function useAdventureRuntime(
             hiddenOutputReserveTokens(context),
           );
           if (mode === "comms") {
-            return sendOpenAICompatibleChatCompletion({
-              messages, config: storyConfig, purpose: "narration", retry: ALLOW_TURN_FOLLOW_UP_REQUESTS,
-            });
+            return sendOpenAICompatibleChatCompletion({ messages, config: storyConfig, purpose: "narration" });
           }
           return sendStoryCompletionWithGuard({
             messages,

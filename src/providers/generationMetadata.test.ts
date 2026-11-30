@@ -112,5 +112,3 @@ it("preserves historical commits on load and export without backfilling legacy r
   expect(loaded?.activeState.apiCalls?.find(call => call.id === "old-call")?.appCommit).toBe("old-build");
   expect(loaded?.activeState.apiCalls?.find(call => call.id === "legacy-call")?.appCommit).toBeUndefined();
 });
-
-vi.mock("../state/turnRequestPolicy", () => ({ ALLOW_TURN_FOLLOW_UP_REQUESTS: false, CONTINUITY_CHECK_ENABLED: true }));

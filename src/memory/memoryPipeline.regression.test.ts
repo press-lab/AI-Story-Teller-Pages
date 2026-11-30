@@ -194,5 +194,3 @@ it("the default OFF pipeline still finalizes narration and queues operational me
   expect(result.adventure.messages.at(-1)?.memoryEvaluation?.status).toBe("pending");
   expect(result.adventure.activeState.memoryDiagnostics?.length ?? 0).toBe(0);
 });
-
-vi.mock("../state/turnRequestPolicy", () => ({ ALLOW_TURN_FOLLOW_UP_REQUESTS: true, CONTINUITY_CHECK_ENABLED: false }));
