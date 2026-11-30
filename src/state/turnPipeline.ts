@@ -3,6 +3,7 @@ import type { ResolveVectorCandidates } from "../retrieval/vectorService";
 import { parseOnePassMemory } from "../memory/onePassMemory";
 import { buildContext, extractInlineThoughts } from "../contextBuilder/contextBuilder";
 import { runContinuityCheck, scanForRiskyClaims } from "../continuityLint";
+import { ALLOW_TURN_FOLLOW_UP_REQUESTS, CONTINUITY_CHECK_ENABLED } from "./turnRequestPolicy";
 import { evaluateTriggerRules, type TriggerEvaluationEvent } from "../triggers/triggerEngine";
 import type {
   Adventure,
@@ -99,16 +100,14 @@ export async function applyProviderResponse({
   }
   const { cleanContent: thoughtCleanContent } = extractInlineThoughts(memory.story);
   if (!thoughtCleanContent.trim()) throw new Error("The model returned no visible story. No memory was applied.");
-  const rawContentForLint = thoughtCleanContent;
-
   // Continuity lint: scan for risky claims and, if found, run a targeted LLM check.
   // Uses only the last 8 messages as context to keep tokens low.
   let finalContent = thoughtCleanContent;
   let generation = response.generation;
   let continuityCorrected = false;
-  if (mode !== "comms" && providerConfig && scanForRiskyClaims(rawContentForLint)) {
+  if (CONTINUITY_CHECK_ENABLED && mode !== "comms" && providerConfig && scanForRiskyClaims(thoughtCleanContent)) {
     const lintAccum = { promptTokens: 0, completionTokens: 0 };
-    const lintResult = await runContinuityCheck(next, providerConfig, rawContentForLint, lintAccum);
+    const lintResult = await runContinuityCheck(next, providerConfig, thoughtCleanContent, lintAccum);
     if (lintResult.correctedText) {
       finalContent = lintResult.correctedText;
       generation = lintResult.generation;
@@ -150,13 +149,13 @@ export async function applyProviderResponse({
   if (mode !== "comms" && incrementTurn) {
     next = adventureReducer(next, { type: "ADVANCE_MEMORY_RECOVERY_TURN" });
   }
-  if (mode !== "comms" && next.memoryDetectionSettings.enabled && next.memoryDetectionSettings.everyNTurns > 0) {
+  if (ALLOW_TURN_FOLLOW_UP_REQUESTS && mode !== "comms" && next.memoryDetectionSettings.enabled && next.memoryDetectionSettings.everyNTurns > 0) {
     next = adventureReducer(next, { type: "QUEUE_MEMORY_EVALUATION", sourceId: messageId,
       turn: next.activeState.turn + (incrementTurn ? 1 : 0) });
   } else {
     next = adventureReducer(next, { type: "RECORD_MEMORY_DIAGNOSTIC", entry: { id: createId("decision"), sourceId: messageId,
       createdAt: nowIso(), stage: "independent", outcome: "not_attempted",
-      reason: mode === "comms" ? "Out-of-story communication." : !next.memoryDetectionSettings.enabled ? "Automatic memory is disabled." : "Automatic cadence is manual-only." } });
+      reason: mode === "comms" ? "Out-of-story communication." : !ALLOW_TURN_FOLLOW_UP_REQUESTS ? "Automatic memory is paused by the one-request turn policy." : !next.memoryDetectionSettings.enabled ? "Automatic memory is disabled." : "Automatic cadence is manual-only." } });
   }
   next = adventureReducer(next, { type: "CONSUME_NEXT_TURN_NOTE" });
 

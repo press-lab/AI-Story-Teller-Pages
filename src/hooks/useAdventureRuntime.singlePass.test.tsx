@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { createDefaultAdventure, defaultModelConfig, normalizeAdventure, makeStoryCard } from "../state/defaults";
 import type { Adventure } from "../types/adventure";
 import { useAdventureRuntime } from "./useAdventureRuntime";
+
+vi.mock("../state/turnRequestPolicy", () => ({ ALLOW_TURN_FOLLOW_UP_REQUESTS: true, CONTINUITY_CHECK_ENABLED: false }));
 import * as semantic from "../triggers/semanticEngine";
 import * as assessment from "../memory/memoryAssessment";
 import * as discovery from "../memory/memoryDetection";

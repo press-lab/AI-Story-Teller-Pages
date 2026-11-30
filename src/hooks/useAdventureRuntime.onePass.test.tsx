@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createDefaultAdventure, defaultModelConfig, normalizeAdventure } from "../state/defaults";
 import type { Adventure, MemoryDetectionSettings } from "../types/adventure";
 import { useAdventureRuntime } from "./useAdventureRuntime";
+
+vi.mock("../state/turnRequestPolicy", () => ({ ALLOW_TURN_FOLLOW_UP_REQUESTS: true, CONTINUITY_CHECK_ENABLED: false }));
 import { sendOpenAICompatibleChatCompletion } from "../providers/openAICompatible";
 import { saveAdventure } from "../db/adventureDb";
 vi.mock("../db/adventureDb", () => ({ saveAdventure: vi.fn(async () => undefined) }));

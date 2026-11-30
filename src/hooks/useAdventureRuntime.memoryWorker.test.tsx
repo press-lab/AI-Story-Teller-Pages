@@ -11,6 +11,8 @@ import { sendOpenAICompatibleChatCompletion } from "../providers/openAICompatibl
 import { saveAdventure } from "../db/adventureDb";
 import { useAdventureRuntime } from "./useAdventureRuntime";
 
+vi.mock("../state/turnRequestPolicy", () => ({ ALLOW_TURN_FOLLOW_UP_REQUESTS: true, CONTINUITY_CHECK_ENABLED: false }));
+
 vi.mock("../memory/memoryHistoryWorker", () => ({ compressHistoryInWorker: vi.fn() }));
 vi.mock("../db/adventureDb", () => ({ saveAdventure: vi.fn(async () => undefined) }));
 vi.mock("../providers/openAICompatible", async original => ({ ...await original<typeof import("../providers/openAICompatible")>(), sendOpenAICompatibleChatCompletion: vi.fn() }));

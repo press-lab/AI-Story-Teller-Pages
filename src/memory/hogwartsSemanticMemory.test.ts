@@ -151,3 +151,5 @@ it("single-pass findings preserve source chronology and the existing Hogwarts id
   }
   expect(a.storyCards.map(c => c.content)).toEqual(fixture().storyCards.map(c => c.content));
 });
+
+vi.mock("../state/turnRequestPolicy", () => ({ ALLOW_TURN_FOLLOW_UP_REQUESTS: true, CONTINUITY_CHECK_ENABLED: false }));

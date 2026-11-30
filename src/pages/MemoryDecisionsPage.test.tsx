@@ -220,3 +220,5 @@ it("requires confirmation and a full-backup warning before reducer cleanup", () 
     confirm.mockRestore();
   } finally { debugLogging.MEMORY_DEBUG_LOGGING = true; }
 });
+
+vi.mock("../state/turnRequestPolicy", () => ({ ALLOW_TURN_FOLLOW_UP_REQUESTS: true, CONTINUITY_CHECK_ENABLED: false }));

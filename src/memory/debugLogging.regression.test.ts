@@ -270,3 +270,5 @@ it.each([false, true])("legacy group completion compacts only after the final va
   expect(final.debugHistoryOmitted).toBe(enabled ? undefined : true);
   if (!enabled) expect(final.groupWork).toBeUndefined();
 });
+
+vi.mock("../state/turnRequestPolicy", () => ({ ALLOW_TURN_FOLLOW_UP_REQUESTS: true, CONTINUITY_CHECK_ENABLED: false }));
