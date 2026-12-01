@@ -13,7 +13,6 @@ import { generatedStoryCardTriggers } from "./resolveMemoryTarget";
 import { sameDayLoreCards } from "./datedLoreRouting";
 import { factsCovered, loreSubjectKey } from "./factCoverage";
 import { findSupportingSentence } from "./supportingSentence";
-import { UNSUPPORTED_NOTE_REASON } from "./singlePassMemoryValidation";
 
 const normalize = (s: string) => s.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const brainFields = ["thoughts", "currentState", "relationshipPressure", "emotionalInterpretation", "recentDevelopments", "notes"];
@@ -138,10 +137,10 @@ export function resolveLooseDestination(a: Adventure, source: Source, op: LooseM
       ...storyCardTargets(a, { title: op.subject, content: op.content, type: "lore" }),
       ...(unresolvedContinuation ? sameDay.map(card => card.id) : []),
     ])].filter(id => cards.some(card => card.id === id));
-    const diagnostic = unresolvedContinuation ? "Lore continuation needs a destination. Select the existing event or confirm a new event."
+    const diagnostic = unresolvedContinuation ? "No single existing event matched this continuation; saved as a new event."
       : !targetId && candidates.length && !op.explicitCreation ? "No unique strong Lore topic match; create focused Lore with a nonconflicting title." : undefined;
     return { value: { category, targetId, operation: targetId ? "append" : "create", candidates, diagnostic,
-      loreContinuation: targetId && aliasTarget ? "identified" : unresolvedContinuation || (targetId && fallback) ? "review" : undefined } };
+      loreContinuation: targetId && aliasTarget ? "identified" : undefined } };
   }
   const candidates = matches.map(c => c.id);
   if (category.subtype === "object" && candidates.length > 1) return {
@@ -157,7 +156,7 @@ function hash(text: string): string {
   return (value >>> 0).toString(16);
 }
 /** Stage 4: internal IDs, patch fields, provenance and defaults are application-owned. */
-export function buildLooseFinding(a: Adventure, source: Source, op: LooseMemoryOperation & { needsReview?: boolean }, destination: LooseDestination): SinglePassMemoryFinding | undefined {
+export function buildLooseFinding(a: Adventure, source: Source, op: LooseMemoryOperation, destination: LooseDestination): SinglePassMemoryFinding | undefined {
   const narrator = a.messages.find(m => m.id === source.sourceId);
   if (!narrator) return undefined;
   const evidenceQuotes = [{ messageId: narrator.id, quote: op.evidenceQuote ?? narrator.content }];
@@ -165,10 +164,9 @@ export function buildLooseFinding(a: Adventure, source: Source, op: LooseMemoryO
   const base: SinglePassMemoryFinding = { kind, targetId: destination.targetId, title: op.subject, candidateOnly: kind === "storyCard"
     ? op.category === "unclassified" || destination.category.subtype === "character" || Boolean(destination.diagnostic)
     : kind !== "brain" && kind !== "currentArcState",
-    reason: (destination.targetId ? op.loreAppend?.reason : undefined) ?? destination.diagnostic ?? (destination.loreContinuation === "review" && destination.targetId
-      ? "The subject and story day match an existing Lore card. Confirm that this continues the same event." : undefined) ?? (op.category === "unclassified" ? "Unclassified assignment recovered as focused Lore." : "Extracted factual candidate; narrator provenance attached locally."),
+    reason: (destination.targetId ? op.loreAppend?.reason : undefined) ?? destination.diagnostic
+      ?? (op.category === "unclassified" ? "Unclassified assignment recovered as focused Lore." : "Extracted factual candidate; narrator provenance attached locally."),
     evidenceQuotes, operation: destination.operation };
-  if (op.needsReview && kind === "storyCard") { base.candidateOnly = true; base.reason = UNSUPPORTED_NOTE_REASON; }
   if (kind === "storyCard" && destination.category.subtype === "lore" && !destination.targetId
     && a.storyCards.some(c => c.type !== "lore" && normalize(c.title) === normalize(op.subject))) {
     base.title = op.subject + ": " + op.content.split(/\s+/).slice(0, 8).join(" ");
@@ -277,14 +275,14 @@ export function routeLooseMemoryOperations(a: Adventure, batch: PreparedSinglePa
       }
       // Inline notes carry no required quote: the app finds an exact supporting sentence.
       // Brain notes keep the whole narrator message as provenance.
-      let routed: LooseMemoryOperation & { needsReview?: boolean } = op;
+      let routed: LooseMemoryOperation = op;
       if (options?.inferEvidence) {
         const sourceContent = checkpoint?.sourceContent ?? "";
         const given = op.evidenceQuote && sourceContent.includes(op.evidenceQuote) ? op.evidenceQuote : undefined;
         if (op.category === "brain") routed = { ...op, evidenceQuote: given };
         else {
-          const quote = given ?? findSupportingSentence(sourceContent, op.content);
-          routed = { ...op, evidenceQuote: quote, needsReview: !quote };
+          // No matching sentence is fine: the whole scene stays as the evidence quote.
+          routed = { ...op, evidenceQuote: given ?? findSupportingSentence(sourceContent, op.content) };
         }
       }
       const finding = buildLooseFinding(a, source.value, routed, destination.value);

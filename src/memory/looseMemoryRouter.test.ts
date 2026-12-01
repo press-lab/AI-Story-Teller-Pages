@@ -25,7 +25,7 @@ function expectFinding(r: Awaited<ReturnType<typeof routed>>, kind: string, subt
   if (kind === "storyCard") expect(f.storyCardType).toBe(subtype);
   if (kind === "brain") expect(Object.keys(f.brainPatch!)).toEqual([subtype]);
   expect(r.checked.proposals).toHaveLength(1);
-  expect(r.checked.proposals[0].proposal).toMatchObject({ proposedType: proposalType, requiresReview: f.loreContinuation === "review" || (kind !== "storyCard" && candidateOnly) || Boolean(r.a.brains.find(b => b.id === id)?.protected), status: "pending" });
+  expect(r.checked.proposals[0].proposal).toMatchObject({ proposedType: proposalType, requiresReview: (kind !== "storyCard" && candidateOnly) || Boolean(r.a.brains.find(b => b.id === id)?.protected), status: "pending" });
   expect(r.checked.proposals[0].proposal.targetId ?? null).toBe(id);
 }
 describe("Brain routing", () => {
@@ -209,15 +209,16 @@ it("resolves neither missing sources nor unsupported subtypes", async () => {
   expect(result.sources.map(s => s.findings.length)).toEqual([2, 2, 2]);
 });
 
-it("holds ambiguous exact-title same-day Lore without creating a duplicate", async () => {
+it("saves ambiguous exact-title same-day Lore as a new event without asking for review", async () => {
   const r = await routed("(lore: Weasley Tattoo Business = The twins agreed to ship 96 tattoos.)", a => {
     a.storyCards.push({ ...a.storyCards[0], id: "second-business" });
   });
   expect(r.result.findings[0]).toMatchObject({ targetId: null, storyCardType: "lore", operation: "create", destinationCandidates: ["business", "second-business"] });
   let saved = reduce(r.a, { type: "CLAIM_SINGLE_PASS_MEMORY_BATCH", checkpoints: r.batch.checkpoints });
   saved = reduce(saved, { type: "COMMIT_SINGLE_PASS_MEMORY_BATCH", batchId: r.batch.batchId, sources: [{ result: r.result, checkpoint: r.batch.checkpoints[0].checkpoint }] });
-  expect(saved.activeState.memoryProposals[0]).toMatchObject({ title: "[2001-09-02] Weasley Tattoo Business", status: "pending", requiresReview: true });
-  expect(saved.storyCards).toEqual(r.a.storyCards);
+  expect(saved.activeState.memoryProposals[0]).toMatchObject({ title: "[2001-09-02] Weasley Tattoo Business", status: "approved", requiresReview: false });
+  expect(saved.storyCards.slice(0, r.a.storyCards.length)).toEqual(r.a.storyCards);
+  expect(saved.storyCards).toHaveLength(r.a.storyCards.length + 1);
 });
 it("does not bypass stale source revisions, historical evidence, destination or control edits", async () => {
   const { a } = looseMemoryFixture();
@@ -309,7 +310,7 @@ it("never places Quidditch facts in public relationship Lore; exact topics appen
   expectFinding(exact, "storyCard", "lore", topic.id, "append", "storyCard");
   const ambiguous = await routed(nominated, a => a.storyCards.push(topic, { ...topic, id: "other-topic" }));
   expectFinding(ambiguous, "storyCard", "lore", null, "create", "storyCard");
-  expect(ambiguous.checked.proposals[0].proposal.requiresReview).toBe(true);
+  expect(ambiguous.checked.proposals[0].proposal.requiresReview).toBe(false);
 });
 it("appends different facts about the same explicitly named relationship topic", async () => {
   const text = "(storyCard.lore.update: Public support for Seth = Draconia publicly committed to supporting Seth's independent designs. || Seth and Draconia's Public Exposure || The public commitment adds to their public exposure.)";
@@ -351,13 +352,13 @@ it("routes Object by its exact alias and preserves the type through normalizatio
   expect(normalizeAdventure(JSON.parse(JSON.stringify(r.a))).storyCards.at(-1)?.type).toBe("object");
 });
 
-it("recovers a same-day title match for review without authorizing it to auto-append", async () => {
+it("appends a same-day title match without asking for review", async () => {
   const r = await routed("(lore: Weasley Tattoo Business = An invitation to a research meeting was accepted.)");
   expectFinding(r, "storyCard", "lore", "business", "append", "storyCard");
-  expect(r.checked.proposals[0].proposal.requiresReview).toBe(true);
+  expect(r.checked.proposals[0].proposal.requiresReview).toBe(false);
 });
 
-it.each(["continue", "distinct", "next day", "uncertain"] as const)("routes game-night facts through approval: %s", async mode => {
+it.each(["continue", "distinct", "next day", "uncertain"] as const)("auto-saves game-night facts: %s", async mode => {
   const original = "They began game night at Mara's house with a round of charades.";
   const delta = "The group adopted a new rule that each round would use written clues.";
   const day = mode === "next day" ? { ...businessDay, text: "2001-09-03", date: "2001-09-03" } : businessDay;
@@ -378,15 +379,15 @@ it.each(["continue", "distinct", "next day", "uncertain"] as const)("routes game
   const saved = reduce(claimed, { type: "COMMIT_SINGLE_PASS_MEMORY_BATCH", batchId: r.batch.batchId,
     sources: [{ result: r.result, checkpoint: r.batch.checkpoints[0].checkpoint }] });
   const proposal = saved.activeState.memoryProposals[0];
-  expect(proposal.status).toBe(mode === "uncertain" ? "pending" : "approved");
+  expect(proposal.status).toBe("approved");
   if (mode === "continue") {
     expect(proposal).toMatchObject({ targetId: "game-night", cardOperation: "append", placementValidation: { loreOriginalSourceId: "game-night-original" } });
     expect(saved.storyCards).toHaveLength(1);
     expect(saved.storyCards[0].content).toContain(delta);
   } else {
     expect(saved.storyCards[0]).toEqual(r.a.storyCards[0]);
-    expect(saved.storyCards).toHaveLength(mode === "uncertain" ? 1 : 2);
-    if (mode !== "uncertain") expect(saved.storyCards[1].content).toBe(fact);
+    expect(saved.storyCards).toHaveLength(2);
+    expect(saved.storyCards[1].content).toBe(fact);
   }
 });
 

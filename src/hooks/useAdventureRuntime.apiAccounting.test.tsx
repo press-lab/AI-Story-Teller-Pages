@@ -93,7 +93,7 @@ describe("actual HTTP call accounting", () => {
     expect(result.current.adventure!.messages.find(m => m.content === source)?.memoryEvaluation).toMatchObject({ status: "pending", inlineQuiet: true });
   });
 
-  it("routes Relationship, Brain and Component notes and sends unsupported card notes to review", async () => {
+  it("routes Relationship, Brain and Component notes and saves card notes without a matching scene sentence", async () => {
     const initial = createDefaultAdventure();
     initial.storyCards = ["Mira", "Dara"].map(title => makeStoryCard({ id: title.toLowerCase(), title, type: "character", content: title + " is a researcher." }));
     initial.brains = [makeBrain({ id: "mira-brain", characterName: "Mira", active: true })];
@@ -122,9 +122,9 @@ describe("actual HTTP call accounting", () => {
       expect.objectContaining({ proposedType: "brainUpdate", sourceTurnId, targetId: "mira-brain" }),
       expect.objectContaining({ proposedType: "plotEssentialsUpdate", sourceTurnId, targetId: "plot" }),
     ]));
-    // The new scene is not evidence for the old one: the horse note waits for review.
+    // The new scene is not evidence for the old one, but missing support no longer forces review.
     const horse = saved.activeState.memoryProposals.find(p => p.title.includes("New horse"));
-    expect(horse).toMatchObject({ status: "pending", requiresReview: true });
+    expect(horse).toMatchObject({ status: "approved", requiresReview: false });
   });
 
   it("makes exactly one request per turn when every turn has notes", async () => {
