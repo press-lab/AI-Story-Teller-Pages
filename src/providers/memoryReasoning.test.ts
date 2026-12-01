@@ -99,7 +99,10 @@ it.each(["openRouterDisabled", "thinkingDisabled", "none", "omit"] as const)("pr
   await expect(sendOpenAICompatibleChatCompletion({ config: { ...glm, memoryReasoningControl }, messages: [], memoryEvaluation: true })).rejects.toThrow("memory_reasoning_not_disabled");
   expect(JSON.parse(spy.mock.calls[0][1]!.body as string).reasoning?.effort).not.toBe("low");
 });
-it.each(["z-ai/glm-5", "z-ai/glm-5.3", "z-ai/glm-5.3-flash:free", "other/glm-5.3-flash"])("does not expand the exception to %s", model => {
+it.each(["z-ai/glm-5", "z-ai/glm-5.3", "z-ai/glm-5.3-flash:free"])("uses low effort for always-reasoning GLM 5.x model %s", model => {
+  expect(memoryReasoningFields({ ...glm, model })).toEqual({ reasoning: { effort: "low" } });
+});
+it.each(["other/glm-5.3-flash", "z-ai/glm-50-turbo"])("does not expand the exception to %s", model => {
   expect(memoryReasoningFields({ ...glm, model })).toEqual({ reasoning: { enabled: false } });
 });
 it.each([
