@@ -6,6 +6,10 @@ Read [the inline memory contract](docs/inline-memory.md) before changing Play or
 
 **Future agents must get the user's explicit approval to remove or split inline memory, change the source delay, or change the recovery contract.** If intent is ambiguous, ask and wait. For an explicit request, state the exact architecture and call-count change and obtain a second confirmation before editing. The user can explicitly override this rule or waive the second confirmation. A general refactor, performance task, reliability fix, test failure, or provider change is insufficient authorization.
 
+## Plan first, then code
+
+Do not edit, create, or delete any file until the user has seen and agreed to the plan. The plan is in simple English and shows the exact code you would change (file, before, after). If the user asks "how would you do this", "tell me", "show me the code", or "what would you change", answer with the plan and stop. Wait for a clear go-ahead to the plan itself. A "go ahead" mixed into a request for the plan is not permission to implement. If the plan changes while you work, stop and agree the new plan first. Reading files, running read-only checks, and explaining are always fine.
+
 ## Architecture
 
 This is a browser-only React + TypeScript + Vite app. There is no backend. Adventure data is persisted in IndexedDB through `src/db/adventureDb.ts`. Tiny user configuration, including the runtime API key, is stored in localStorage through `src/hooks/useLocalStorage.ts`.
