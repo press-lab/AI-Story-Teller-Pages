@@ -7,6 +7,8 @@ import { runTurnPipeline } from "../state/turnPipeline";
 import { adventureReducer } from "../state/adventureReducer";
 import type { MemoryProposal } from "../types/adventure";
 
+vi.mock("../config/debugLogging", () => ({ MEMORY_DEBUG_LOGGING: false }));
+
 describe("retired memory compatibility boundary", () => {
   it("round-trips old arc text without restoring the feature or discarding valid queued work", () => {
     const old = legacyAdventure();

@@ -6,6 +6,7 @@ import { runTurnPipeline } from "../state/turnPipeline";
 import { memoryRecoveryBatch, pendingMemoryRecovery } from "./memoryRecoveryBatch";
 import { runCompactMemoryFallback } from "./compactMemoryFallback";
 import { sendOpenAICompatibleChatCompletion } from "../providers/openAICompatible";
+vi.mock("../config/debugLogging", () => ({ MEMORY_DEBUG_LOGGING: false }));
 vi.mock("../providers/openAICompatible", () => ({ sendOpenAICompatibleChatCompletion: vi.fn() }));
 const provider = vi.mocked(sendOpenAICompatibleChatCompletion);
 const config = { ...defaultModelConfig, apiKey: "test" };

@@ -21,8 +21,8 @@ const logging = vi.hoisted(() => ({ MEMORY_DEBUG_LOGGING: false }));
 vi.mock("../config/debugLogging", () => logging);
 afterEach(() => { vi.restoreAllMocks(); logging.MEMORY_DEBUG_LOGGING = false; });
 
-it("the shipped code-level default is false", async () => {
-  expect((await vi.importActual<typeof import("../config/debugLogging")>("../config/debugLogging")).MEMORY_DEBUG_LOGGING).toBe(false);
+it("the shipped code-level default is true", async () => {
+  expect((await vi.importActual<typeof import("../config/debugLogging")>("../config/debugLogging")).MEMORY_DEBUG_LOGGING).toBe(true);
 });
 
 it.each([false, true])("logging %s controls only persistent diagnostic/revision records", enabled => {
