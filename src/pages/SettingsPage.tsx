@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { MEMORY_DEBUG_LOGGING, setMemoryDebugLogging } from "../config/debugLogging";
 import { LocalModelSettings } from "./LocalModelSettings";
 import { VectorRetrievalSettings } from "../components/VectorRetrievalSettings";
 import type { useVectorRetrieval } from "../hooks/useVectorRetrieval";
@@ -93,6 +94,7 @@ export function SettingsPage({
   const advanced = uiPreferences.showAdvancedSettings;
   const [expandedPresetId, setExpandedPresetId] = useState<string | null>(null);
   const [addingModel, setAddingModel] = useState(false);
+  const [debugLogging, setDebugLogging] = useState(MEMORY_DEBUG_LOGGING);
 
   const activePreset = providerPresets.find((p) => p.id === activePresetId) ?? providerPresets[0];
 
@@ -419,6 +421,9 @@ export function SettingsPage({
         <article className="panel settings-card settings-section-full">
           <h3>Automatic Memory Evaluation</h3>
           <CheckboxField label="Automatic memory evaluation" checked={globalAdventureSettings.memoryDetectionSettings.enabled} onChange={(enabled) => updateMemoryDetection({ enabled })} />
+          <CheckboxField label="Keep detailed memory decisions (debug)" checked={debugLogging}
+            onChange={enabled => { setMemoryDebugLogging(enabled); setDebugLogging(enabled); }} />
+          <p className="muted">Turn on before an important moment. New scenes keep every memory note's decision and rejection reason on the Memory Decisions page. Saves grow larger while this is on. Earlier scenes are not recovered.</p>
           <Field label="Evaluate every N story turns">
             <NumberInput min={0} max={100} value={globalAdventureSettings.memoryDetectionSettings.everyNTurns}
               onChange={everyNTurns => updateMemoryDetection({ everyNTurns: Math.max(0, Math.min(100, Math.floor(everyNTurns))) })} />

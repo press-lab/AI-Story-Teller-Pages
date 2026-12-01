@@ -1,17 +1,27 @@
 /**
  * AIST persistent debug logging.
  *
- * DEFAULT: true — enabled on 2026-11-30 so completed memory evaluations keep
- * their per-note decisions and rejection reasons while Relationship updates
- * are being diagnosed. This makes saves larger.
+ * A Settings switch ("Keep detailed memory decisions (debug)"), OFF by default.
+ * The choice is stored in this browser's localStorage, never in adventure JSON.
  *
- * To disable detailed logging:
- * 1. Change this value to false.
- * 2. Rebuild and redeploy the application.
- * 3. New memory evaluations and updates will omit debug history.
+ * While ON, new memory evaluations keep per-note findings, decisions and
+ * rejection reasons, and saves grow larger. Every consumer reads this value
+ * at call time, so a change takes effect immediately.
  *
- * Changing this flag does not recreate past logs.
+ * Changing this switch does not recreate past logs.
  * This switch does not disable memory processing,
  * gameplay state, recovery, or API accounting.
  */
-export const MEMORY_DEBUG_LOGGING = true;
+const STORAGE_KEY = "aist-memory-debug-logging";
+
+function storedSetting(): boolean {
+  try { return localStorage.getItem(STORAGE_KEY) === "true"; } catch { return false; }
+}
+
+/** Off unless the user turns it on in Settings. Read at call time by every consumer. */
+export let MEMORY_DEBUG_LOGGING = storedSetting();
+
+export function setMemoryDebugLogging(enabled: boolean): void {
+  MEMORY_DEBUG_LOGGING = enabled;
+  try { localStorage.setItem(STORAGE_KEY, String(enabled)); } catch { /* private/restricted mode */ }
+}

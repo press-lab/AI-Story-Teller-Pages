@@ -251,3 +251,35 @@ it("keeps global memory cadence visible and separate from custom rules and appro
   expect(adventure.memoryDetectionSettings.everyNTurns).toBe(17);
   cleanup();
 });
+
+describe("SettingsPage memory debug logging switch", () => {
+  afterEach(async () => {
+    (await import("../config/debugLogging")).setMemoryDebugLogging(false);
+    cleanup();
+  });
+
+  it("starts off and turns detailed memory decisions on when ticked", async () => {
+    const user = userEvent.setup();
+    const debugLogging = await import("../config/debugLogging");
+    render(
+      <SettingsPage
+        adventure={createDefaultAdventure("Debug Logging Test")}
+        dispatch={vi.fn()}
+        providerPresets={[makePreset()]}
+        activePresetId="preset-test"
+        onProviderPresetsChange={vi.fn()}
+        onSelectPreset={vi.fn()}
+        uiPreferences={defaultUiPreferences}
+        onUiPreferencesChange={vi.fn()}
+        globalAdventureSettings={defaultGlobalAdventureSettings}
+        onGlobalAdventureSettingsChange={vi.fn()}
+      />,
+    );
+
+    const toggle = screen.getByLabelText("Keep detailed memory decisions (debug)");
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(debugLogging.MEMORY_DEBUG_LOGGING).toBe(true);
+  });
+});

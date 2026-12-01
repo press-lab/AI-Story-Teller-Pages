@@ -21,8 +21,22 @@ const logging = vi.hoisted(() => ({ MEMORY_DEBUG_LOGGING: false }));
 vi.mock("../config/debugLogging", () => logging);
 afterEach(() => { vi.restoreAllMocks(); logging.MEMORY_DEBUG_LOGGING = false; });
 
-it("the shipped code-level default is true", async () => {
-  expect((await vi.importActual<typeof import("../config/debugLogging")>("../config/debugLogging")).MEMORY_DEBUG_LOGGING).toBe(true);
+it("the shipped code-level default is false", async () => {
+  expect((await vi.importActual<typeof import("../config/debugLogging")>("../config/debugLogging")).MEMORY_DEBUG_LOGGING).toBe(false);
+});
+
+it("the Settings switch updates the live value and remembers it in localStorage", async () => {
+  const stored = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); } });
+  try {
+    const actual = await vi.importActual<typeof import("../config/debugLogging")>("../config/debugLogging");
+    actual.setMemoryDebugLogging(true);
+    expect(actual.MEMORY_DEBUG_LOGGING).toBe(true);
+    expect(stored.get("aist-memory-debug-logging")).toBe("true");
+    actual.setMemoryDebugLogging(false);
+    expect(actual.MEMORY_DEBUG_LOGGING).toBe(false);
+    expect(stored.get("aist-memory-debug-logging")).toBe("false");
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it.each([false, true])("logging %s controls only persistent diagnostic/revision records", enabled => {
