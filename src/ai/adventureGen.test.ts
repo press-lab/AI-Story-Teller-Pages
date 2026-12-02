@@ -76,7 +76,7 @@ describe("runAdventureGen", () => {
         storyCards: [
           { title: "Margo", type: "character", memoryMode: "living", content: "Valid.", keys: ["Margo"] },
           { title: "Treaty", type: "lore", memoryMode: "historical", content: "The treaty was signed.", keys: ["treaty"] },
-          { title: "Unknown", type: "faction", content: "Invalid type." },
+          { title: "Unknown", type: "spaceship", content: "Invalid type." },
           { title: "Bad keys", type: "lore", content: "Invalid keys.", keys: "ward" },
         ],
       }),

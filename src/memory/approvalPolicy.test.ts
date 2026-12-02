@@ -20,7 +20,7 @@ describe("adventure approval categories", () => {
     if (enabled) expect(memoryData(next)).not.toEqual(memoryData(a));
     else expect(memoryData(next)).toEqual(memoryData(a));
   });
-  it.each(["character", "location", "lore", "custom"] as StoryCardType[])("uses stored %s type instead of the proposed replacement type", type => {
+  it.each(["character", "location", "faction", "lore", "custom"] as StoryCardType[])("uses stored %s type instead of the proposed replacement type", type => {
     const a = approvalAdventure(); a.storyCards = [existingApprovalCard(type)];
     const category = type === "lore" ? "loreStoryCard" : "otherStoryCard";
     a.memoryAutoApprove[category] = true;
@@ -28,7 +28,7 @@ describe("adventure approval categories", () => {
     expect(getApprovalCategory(a, p)).toBe(category);
     expect(shouldAutoApprove(a, p)).toBe(true);
   });
-  it.each(["character", "location", "plot", "custom"])("routes %s to Everything Else", type => {
+  it.each(["character", "location", "faction", "plot", "custom"])("routes %s to Everything Else", type => {
     expect(storyCardApprovalCategory(type)).toBe("otherStoryCard");
   });
   it.each([false, true])("uses the Relationships switch for new and existing cards (%s)", enabled => {

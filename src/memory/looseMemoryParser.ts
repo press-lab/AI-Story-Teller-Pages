@@ -29,7 +29,7 @@ type Label = Pick<LooseMemoryOperation, "category" | "subtype">;
 const key = (s: string) => s.toLowerCase().replace(/[\s._-]+/g, "");
 const autonomousLabelVariant = (label: string) => /^(?:storycard)?(?:lore)?autonomous/.test(key(label));
 const brains = ["thoughts", "currentState", "relationshipPressure", "emotionalInterpretation", "recentDevelopments", "notes"];
-const cards = ["lore", "character", "location", "object", "relationship", "custom"];
+const cards = ["lore", "character", "location", "faction", "object", "relationship", "custom"];
 const components = ["currentArcPlan", "currentArcState", "plotEssentials", "activePressure", "immediateMomentum", "narrationRules", "aiInstructions", "authorNote", "memory", "custom"];
 const aliases: Record<string, Label> = Object.create(null);
 function labels(names: string[], category: Label["category"], subtype: string) {
@@ -45,6 +45,7 @@ labels(["character", "new character"], "storyCard", "character");
 labels(["location", "place"], "storyCard", "location");
 labels(["relationship"], "storyCard", "relationship");
 labels(["object"], "storyCard", "object");
+labels(["faction"], "storyCard", "faction");
 labels(["custom story card"], "storyCard", "custom");
 for (const subtype of brains) labels(["brain." + subtype], "brain", subtype);
 for (const subtype of cards) labels(["storyCard." + subtype, "story card " + subtype], "storyCard", subtype);

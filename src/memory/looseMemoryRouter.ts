@@ -16,7 +16,7 @@ import { findSupportingSentence } from "./supportingSentence";
 
 const normalize = (s: string) => s.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const brainFields = ["thoughts", "currentState", "relationshipPressure", "emotionalInterpretation", "recentDevelopments", "notes"];
-const cardTypes: StoryCardType[] = ["lore", "character", "location", "object", "relationship", "custom"];
+const cardTypes: StoryCardType[] = ["lore", "character", "location", "faction", "object", "relationship", "custom"];
 const componentTypes: ComponentType[] = ["currentArcPlan", "currentArcState", "plotEssentials", "activePressure", "immediateMomentum", "narrationRules", "aiInstructions", "authorNote", "memory", "custom"];
 type Source = Omit<PreparedSinglePassMemoryBatch["outputAliases"][string], "characters"> & { characters?: CharacterIdentity[] };
 export type LooseCategory = { category: "brain" | "storyCard" | "component"; subtype: string };

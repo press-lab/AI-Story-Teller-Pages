@@ -24,7 +24,7 @@ const NOTE_LIMIT = 600;
 const wrapperLine = (line: string) => /^(?:<\/?memory_updates\s*>\s*)*(?:S1\b\s*:?\s*)?(?:NONE[.!]?)?(?:\s*<\/?memory_updates\s*>)*$/i.test(line);
 const evidenceLine = (line: string) => /^Evidence:/i.test(line);
 // A bracketed line that names a memory label but cannot be parsed. Never shown as story.
-const unreadableNoteLine = (line: string) => /^[([{]\s*(?:brain|thoughts?|lore|event|story\s*card|storycard|character|location|place|object|relationship|custom|plot\s*essentials|plotessentials|current\s*arc|currentarc|component)\b[^\n]*[:=]/i.test(line);
+const unreadableNoteLine = (line: string) => /^[([{]\s*(?:brain|thoughts?|lore|event|story\s*card|storycard|character|location|place|object|relationship|faction|custom|plot\s*essentials|plotessentials|current\s*arc|currentarc|component)\b[^\n]*[:=]/i.test(line);
 
 function readNote(lines: string[], index: number): { note?: string; unreadable?: string; next: number } {
   const line = lines[index].trim().replace(/^S1\s*:?\s+(?=[([{])/i, "");
@@ -270,9 +270,9 @@ export function onePassMemoryActions(adventure: Adventure, context: ContextBuild
       }
       if (kind === "card" && exact.length === 0) { reject(`${target}: unknown target ID`); continue; }
       const inferredHabit = existing?.type === "character" && /\b(always|never|usually|regularly|habitually|tends? to|habit|coping|stable trait|usual|treats|uses? .{0,20}as a|uses? .{0,20}to manage)\b/i.test(content) && !hasDurableCharacterEvidence(evidence);
-      if (u.cardType !== undefined && !["lore", "character", "location", "object", "custom"].includes(String(u.cardType))) { reject(`${target}: invalid Story Card type`); continue; }
+      if (u.cardType !== undefined && !["lore", "character", "location", "faction", "object", "custom"].includes(String(u.cardType))) { reject(`${target}: invalid Story Card type`); continue; }
       if (u.operation !== undefined && !["create", "update", "append"].includes(String(u.operation).toLowerCase())) { reject(`${target}: invalid operation`); continue; }
-      const requested = ["character", "location", "object", "custom"].includes(String(u.cardType)) ? u.cardType as StoryCardType : "lore";
+      const requested = ["character", "location", "faction", "object", "custom"].includes(String(u.cardType)) ? u.cardType as StoryCardType : "lore";
       const type: StoryCardType = existing?.type ?? (kind === "newCard" ? requested : "lore");
       if (!existing && type !== "lore" && !adventure.systemTriggers?.enabled) { reject(`${target}: new card suggestions disabled`); continue; }
       const suggestion = makeStoryCardSuggestion(adventure, sourceTurnId, story, { title: target, content, evidence, reason: `One-pass memory: ${u.reason}`,

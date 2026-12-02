@@ -16,7 +16,7 @@ function dated(adventure: Adventure, id: string, text: string) {
 }
 
 describe("primary Story Card architecture", () => {
-  it.each([ ["plot", "lore"], ["event", "lore"], ["faction", "custom"], ["character", "character"], ["location", "location"], ["lore", "lore"], ["custom", "custom"]] as const)("migrates legacy %s to %s without losing content or controls", (type, expected) => {
+  it.each([ ["plot", "lore"], ["event", "lore"], ["faction", "faction"], ["character", "character"], ["location", "location"], ["lore", "lore"], ["custom", "custom"]] as const)("migrates legacy %s to %s without losing content or controls", (type, expected) => {
     const original = { ...makeStoryCard({ id: "legacy", title: "Legacy subject", content: "Exact authored text.\nSecond line.", keys: ["alias", "specific recall"], pinned: true, protected: true, active: false, priority: 91, autoUpdate: true, memoryMode: "living" }), type };
     const adventure = { ...createDefaultAdventure(), storyCards: [original] };
     adventure.activeState.stateFlags.compactStoryCardsMigrated = true;

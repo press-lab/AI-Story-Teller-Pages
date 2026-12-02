@@ -84,6 +84,7 @@ function mapStoryCardType(typeText: string): StoryCardType {
   if (lower === "object") return "object";
   if (lower === "character") return "character";
   if (lower === "location" || lower === "place") return "location";
+  if (lower === "faction" || lower === "organization") return "faction";
   if (lower === "plot" || lower === "event") return "lore";
   if (lower === "lore" || lower === "concept" || lower === "class") return "lore";
   return "custom";

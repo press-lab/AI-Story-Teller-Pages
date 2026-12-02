@@ -63,7 +63,7 @@ const generatedComponentTypes = new Set<ComponentType>([
   "plotEssentials",
   "custom",
 ]);
-const storyCardTypes = new Set<StoryCardType>(["character", "location", "object", "lore", "custom"]);
+const storyCardTypes = new Set<StoryCardType>(["character", "location", "faction", "object", "lore", "custom"]);
 const storyCardMemoryModes = new Set<StoryCardMemoryMode>(["static", "living", "historical"]);
 
 const defaultPreferences: AdventureGenPreferences = {

@@ -10,7 +10,7 @@ export function storyCardApprovalCategory(type: string | undefined): ApprovalCat
     case "character": return "otherStoryCard";
     case "lore": return "loreStoryCard";
     case "relationship": return "relationshipStoryCard";
-    case "location": case "object": case "plot": case "custom": return "otherStoryCard";
+    case "location": case "faction": case "object": case "plot": case "custom": return "otherStoryCard";
     default: return undefined;
   }
 }

@@ -12,7 +12,7 @@ import { brainBatchEvidenceMessages, memoryEvidenceWindow } from "./memoryEviden
 export interface StoryCardPlacementVerdict {
   kind: MemoryPlacementKind; newFact: string; reason: string; title: string; content: string;
   identityChange?: MemoryPlacementValidation["identityChange"];
-  targetId?: string; cardType?: "character" | "location" | "object" | "lore" | "custom";
+  targetId?: string; cardType?: "character" | "location" | "faction" | "object" | "lore" | "custom";
 }
 export interface MemoryValidationResult {
   changed: boolean; error?: string; evidenceMessageIds?: string[]; retryable?: boolean; failureCode?: string;
@@ -126,7 +126,7 @@ Every meaningful change must be supported by supplied recent message IDs. Return
         || ![p.newFact, p.reason, p.title, p.content].every(x => typeof x === "string" && x.trim())
         || String(p.content).length > 12000 || String(p.title).length > 160) return invalid();
       placement = { kind: p.kind as MemoryPlacementKind, newFact: p.newFact as string, reason: p.reason as string, title: p.title as string, content: p.content as string, targetId: typeof p.targetId === "string" ? p.targetId : undefined };
-      if (p.cardType !== undefined && !["character", "location", "object", "lore", "custom"].includes(String(p.cardType))) return invalid();
+      if (p.cardType !== undefined && !["character", "location", "faction", "object", "lore", "custom"].includes(String(p.cardType))) return invalid();
       placement.cardType = p.cardType as StoryCardPlacementVerdict["cardType"];
       placement.identityChange = p.identityChange as StoryCardPlacementVerdict["identityChange"];
       const destinationId = placement.targetId ?? targetInfo?.id;

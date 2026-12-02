@@ -87,9 +87,10 @@ describe("Story Card routing", () => {
     ["storyCard.custom", "Rune Tattoo System", "custom", "custom", "append"],
     ["storyCard.custom", "rune system", "custom", "custom", "append"],
     ["storyCard.custom", "Wand Amplifier", null, "custom", "create"],
+    ["storyCard.faction", "Order of the Phoenix", null, "faction", "create"],
   ])("routes %s %s", async (label, subject, target, type, op) => {
     const content = type === "character" ? "Eleanor is a sixth-year Ravenclaw." : type === "location" ? "A sealed chamber lies under the western tower."
-      : type === "custom" ? "The enchantment lasts for three days." : subject === "Draconia Research Meeting" ? "Draconia agreed to meet Seth tomorrow at six." : "Fred and George agreed to produce 96 rune tattoos tomorrow.";
+      : type === "custom" ? "The enchantment lasts for three days." : type === "faction" ? "The Order of the Phoenix is a secret society sworn to oppose the Death Eaters." : subject === "Draconia Research Meeting" ? "Draconia agreed to meet Seth tomorrow at six." : "Fred and George agreed to produce 96 rune tattoos tomorrow.";
     const r = await routed(type === "lore" && target
       ? "(storyCard.lore.update: Production agreement = " + content + " || " + subject + " || New production commitment.)"
       : "(" + label + ": " + subject + " = " + content + ")");

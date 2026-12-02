@@ -19,11 +19,12 @@ const inclusionPolicies: ContextInclusionPolicy[] = ["always", "triggered", "man
 
 const TYPE_LABELS: Record<StoryCardType, string> = {
   character: "Character",
-  location: "Location",
-  object: "Object",
-  lore: "Lore",
   relationship: "Relationship",
+  location: "Location",
+  faction: "Faction",
+  object: "Object",
   custom: "Custom",
+  lore: "Lore",
 };
 
 type SortMode = "alpha" | "recent";

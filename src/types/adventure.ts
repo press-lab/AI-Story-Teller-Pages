@@ -313,9 +313,9 @@ export interface ComponentEntry {
   updatedAt: ISODateString;
 }
 
-export type PrimaryStoryCardType = "character" | "location" | "object" | "lore" | "relationship" | "custom";
+export type PrimaryStoryCardType = "character" | "location" | "faction" | "object" | "lore" | "relationship" | "custom";
 /** Read compatibility only; normalized cards always use a primary type. */
-export type LegacyStoryCardType = "plot" | "event" | "faction";
+export type LegacyStoryCardType = "plot" | "event";
 export type StoryCardType = PrimaryStoryCardType;
 
 export interface StoryTime {

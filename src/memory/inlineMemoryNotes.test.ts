@@ -77,7 +77,7 @@ describe("findSupportingSentence", () => {
 describe("batch prompt and fallback limit", () => {
   it("keeps the batch policy byte-identical", () => {
     const [system] = buildSinglePassMemoryMessages({ outputAliases: {}, payload: { references: [], sources: [] } } as never);
-    expect(createHash("sha256").update(system.content).digest("hex")).toBe("484817127f8c2ddcce10f394453e59b76bf6c3fe894a1eca37e3b3b2566fc29e");
+    expect(createHash("sha256").update(system.content).digest("hex")).toBe("6485880f2dbba5fb8fb59d6a46792770dc7f01ebff708b9f4d4f760e27d10700");
   });
   it("rejects operations past the limit in reply order", () => {
     const finding = { kind: "storyCard" } as never;
