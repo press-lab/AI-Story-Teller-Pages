@@ -20,6 +20,18 @@ describe("loose operation grammar (no Adventure or provider)", () => {
     expect(r.operations).toEqual([expected()]);
     expect(r.evaluatedSources).toEqual(["S1"]); expect(r.incompleteSources).toEqual([]);
   });
+  it.each([
+    "(relationship: Dara + Seth = Seth told Dara he is immune to temperature.)",
+    "(relationship: Dara + Seth = Seth told Dara he is immune to temperature. || The disclosure changes what Dara knows.)",
+    "(storyCard.relationship.update: Dara + Seth = Seth told Dara he is immune to temperature. || R1 || Continues their history.)",
+    "(storyCard.relationship.create: Dara + Seth = Seth told Dara he is immune to temperature.)",
+  ])("keeps a relationship fact and drops extra metadata: %s", text => {
+    expect(parse(text, ["S1"]).operations).toEqual([{ sourceAlias: "S1", category: "storyCard", subtype: "relationship", subject: "Dara + Seth",
+      content: "Seth told Dara he is immune to temperature.", ordinal: 0, relationshipParticipants: ["Dara", "Seth"], explicitCreation: false, explicitUpdate: false }]);
+  });
+  it("still rejects a relationship note without two distinct names", () => {
+    expect(parse("(relationship: Dara + Dara = They talked.)", ["S1"]).operations).toEqual([]);
+  });
   it.each(["S1", "S1:", "[S1]", "Source 1", "Source 1:"])("accepts source header %s", header => {
     expect(parse(header + "\n(brain: George Weasley = " + thought + ")", ["S1", "S2"]).operations).toEqual([expected()]);
   });

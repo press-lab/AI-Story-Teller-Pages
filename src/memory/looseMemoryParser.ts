@@ -190,16 +190,17 @@ export function parseLooseMemoryOperations(text: string, allowedSourceAliases: r
       return;
     }
     const relationshipParticipants = h.label.subtype === "relationship" ? h.subject.split(/\s+\+\s+/).map(name => name.trim()) : undefined;
-    if (relationshipParticipants && (h.creation || h.update || raw.includes("||")
-      || relationshipParticipants.length < 2 || relationshipParticipants.some(name => !relationshipNameKey(name) || name.includes("+"))
+    // Forgiving read: a relationship note keeps its fact; extra || metadata and create/update suffixes are dropped.
+    if (relationshipParticipants && content.includes("||")) content = content.slice(0, content.indexOf("||")).trim();
+    if (relationshipParticipants && (relationshipParticipants.length < 2 || relationshipParticipants.some(name => !relationshipNameKey(name) || name.includes("+"))
       || new Set(relationshipParticipants.map(relationshipNameKey)).size !== relationshipParticipants.length)) {
-      reject("Relationship operations require at least two distinct names separated by ' + ', without a suffix or metadata.", pendingSource, index);
+      reject("Relationship operations require at least two distinct names separated by ' + '.", pendingSource, index);
       return;
     }
     const separator = h.update && h.label.category === "storyCard" && h.label.subtype === "character" ? content.indexOf("||") : -1;
     const enduringReason = separator >= 0 ? cleanEdge(content.slice(separator + 2)) : undefined;
     if (separator >= 0) content = content.slice(0, separator).trim();
-    const loreFields = h.update && h.label.category === "storyCard" && h.label.subtype !== "character" ? content.split("||") : [];
+    const loreFields = h.update && h.label.category === "storyCard" && h.label.subtype !== "character" && !relationshipParticipants ? content.split("||") : [];
     const [fact, destination, reason] = loreFields.map(cleanEdge);
     const loreAppend = loreFields.length === 3 && destination && reason ? { destination, reason } : undefined;
     if (loreFields.length > 1 && !loreAppend) {
@@ -209,7 +210,7 @@ export function parseLooseMemoryOperations(text: string, allowedSourceAliases: r
     if (loreFields.length) content = fact;
     if (!h.subject || !content) { reject("Malformed operation: empty subject or factual content.", pendingSource, index); return; }
     result.operations.push({ sourceAlias: pendingSource, ...h.label, subject: h.subject, content, ordinal: index, ...(evidenceQuote ? { evidenceQuote } : {}),
-      ...(relationshipParticipants ? { relationshipParticipants } : {}), explicitCreation: h.creation, explicitUpdate: h.update, ...(enduringReason ? { enduringReason } : {}), ...(loreAppend ? { loreAppend } : {}) });
+      ...(relationshipParticipants ? { relationshipParticipants } : {}), explicitCreation: !relationshipParticipants && h.creation, explicitUpdate: !relationshipParticipants && h.update, ...(enduringReason ? { enduringReason } : {}), ...(loreAppend ? { loreAppend } : {}) });
     evaluated.add(pendingSource);
   };
   // A bracket followed by an operation head is a boundary even if the preceding block never closed.

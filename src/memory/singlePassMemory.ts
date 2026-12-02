@@ -217,7 +217,10 @@ relationship operation; a genuinely new person may qualify for Character discove
 
 Use the relationship for established friendship, family, rivalry, trust, enduring
 boundaries, recurring interaction patterns, commitments, and meaningful changes to
-established interpersonal dynamics. Distinguish observable behavior from inference.
+established interpersonal dynamics. This includes what one participant now knows
+about the other (a disclosed secret, identity or ability), being introduced into
+the other's family or circle, and a new shared routine or tradition.
+Distinguish observable behavior from inference.
 Attribute directional facts to the right person. A private belief or feeling is a
 Brain finding, not evidence of mutual feeling. Temporary emotion, routine banter,
 ordinary affection, flirting, a single gesture or a proposed future relationship
@@ -230,9 +233,13 @@ write a changed relationship as an evidenced transition, not an eternal present
 state. Use past tense for superseded facts; do not reset the relationship to an
 old state or prescribe future behavior. Do not write a current-status tracker.
 
-Lore records the event, action, circumstances and outcome. Relationship records
-what the event actually establishes about the participants' durable connection.
-Emit both only when both independently qualify and carry distinct information.
+Decide placement from what the scene actually changed. What happened belongs in
+Lore. One person's private view belongs in their Brain. What now stands differently
+between the participants, and would still matter in later scenes, belongs in
+Relationship. Most scenes call for Lore or nothing. Do not write a Relationship
+note because characters appear together or interact warmly. One event may call for
+both a Lore note and a Relationship note when the Relationship note states what
+changed between them, not what happened.
 Character records the person's independent identity, traits, role, abilities and
 voice; place participant-specific dynamics in Relationship, not Character updates.
 Brain records a private interpretation from an eligible existing perspective.
@@ -345,6 +352,10 @@ export const INLINE_OUTPUT_FORMAT = `OUTPUT FORMAT FOR MEMORY NOTES
 Begin your reply with the memory notes, one per line, then write the story.
 Each note: (label: Subject = New information)
 Labels are the category labels above, for example brain, lore, character, location, object, relationship, plotEssentials or storyCard.lore.autonomous. Optional || fields stay as described above.
+Example of one event calling for both:
+(lore: Elliot's grant source = Elliot told Seth his research grant came from his estranged father.)
+(relationship: Elliot + Seth = Seth now knows Elliot's grant came from his estranged father, which Elliot had hidden from everyone else.)
+Relationship notes take no || fields.
 Write at most ${INLINE_NOTE_LIMIT} notes. Write no notes when nothing new is worth saving; then the reply is only the story.
 No tags, no S1 label, no NONE, no Evidence lines, no JSON. Nothing comes after the story.`;
 export const INLINE_MEMORY_REMINDER = "Reply format: first any memory notes about the earlier saved scene, one per line, or none if nothing new matters. Then write the story. Nothing after the story. Shape: (label: Subject = New information) lines, then the story.";
