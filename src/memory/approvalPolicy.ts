@@ -41,7 +41,8 @@ export function getApprovalCategory(adventure: Adventure, proposal: MemoryPropos
 }
 
 export function shouldAutoApprove(adventure: Adventure, proposal: MemoryProposal): boolean {
-  if (proposal.manualDraft || (proposal.userInitiated && proposal.storyCardType === "relationship") || proposal.proposedType === "componentDraft") return false;
+  const oneClick = proposal.manualDraft?.oneClickUpdate === true && proposal.proposedType === "storyCard" && Boolean(proposal.targetId);
+  if (!oneClick && (proposal.manualDraft || (proposal.userInitiated && proposal.storyCardType === "relationship") || proposal.proposedType === "componentDraft")) return false;
   const category = getApprovalCategory(adventure, proposal);
   return category !== undefined && adventure.memoryAutoApprove?.[category] === true;
 }

@@ -129,6 +129,7 @@ interface StoryCardsPageProps extends AdventurePageProps {
   providerConfig?: ProviderConfig;
   loading?: boolean;
   onAuditStoryCards?: (nTurns: number, includeAI: boolean) => Promise<AuditRecommendation[]>;
+  onUpdateCardNow?: (card: StoryCard) => Promise<"applied" | "pending" | "none">;
 }
 
 type AuditState = {
@@ -142,8 +143,21 @@ export function StoryCardsPage({
   dispatch,
   loading,
   onAuditStoryCards,
+  onUpdateCardNow,
   providerConfig,
 }: StoryCardsPageProps) {
+  const [cardUpdate, setCardUpdate] = useState<{ cardId: string; message: string }>();
+  async function updateCardNow(card: StoryCard) {
+    if (!onUpdateCardNow) return;
+    setCardUpdate({ cardId: card.id, message: "Updating…" });
+    try {
+      const outcome = await onUpdateCardNow(card);
+      setCardUpdate({ cardId: card.id, message: outcome === "applied" ? "Card updated."
+        : outcome === "pending" ? "Update waiting in Memory Suggestions for your approval." : "No new update found in recent play." });
+    } catch (e) {
+      setCardUpdate({ cardId: card.id, message: e instanceof Error ? e.message : "Update failed." });
+    }
+  }
   const [linkEditor, setLinkEditor] = useState<{ cardId?: string; ids: string[] }>();
   const [importText, setImportText] = useState("");
   const [newCardId, setNewCardId] = useState<string | undefined>();
@@ -641,14 +655,20 @@ export function StoryCardsPage({
                         ))}
                       </div>
                     </div>
-                    <button type="button" className="danger" onClick={() => {
-                      const links = linkedRelationships(adventure.storyCards, card.id);
-                      if (links.length) { alert("Remove this character from: " + links.map(link => link.title).join(", ")); return; }
-                      dispatch({ type: "DELETE_STORY_CARD", storyCardId: card.id });
-                    }}>
-                      Delete
-                    </button>
+                    <div className="row">
+                      {(card.type === "lore" || card.type === "relationship") && onUpdateCardNow && (
+                        <button type="button" disabled={loading} onClick={() => updateCardNow(card)}>Update Now</button>
+                      )}
+                      <button type="button" className="danger" onClick={() => {
+                        const links = linkedRelationships(adventure.storyCards, card.id);
+                        if (links.length) { alert("Remove this character from: " + links.map(link => link.title).join(", ")); return; }
+                        dispatch({ type: "DELETE_STORY_CARD", storyCardId: card.id });
+                      }}>
+                        Delete
+                      </button>
+                    </div>
                   </div>
+                  {cardUpdate?.cardId === card.id && <p className="muted" role="status">{cardUpdate.message}</p>}
                   {card.type !== "lore" && <div className="notice">
                     <CheckboxField
                       label="Autonomous World Development"

@@ -365,7 +365,7 @@ export default function App() {
       case "components":
         return <ComponentsPage {...common} loading={runtime.loading} onAuditComponents={runtime.auditComponents} onRegeneratePlotEssentials={runtime.regeneratePlotEssentials} onUpdatePEComponentNow={runtime.updatePEComponentNow} onGenerateComponent={runtime.generateComponent} />;
       case "storyCards":
-        return <StoryCardsPage {...common} providerConfig={runtime.activeProviderConfig} loading={runtime.loading} onAuditStoryCards={runtime.auditStoryCards} />;
+        return <StoryCardsPage {...common} providerConfig={runtime.activeProviderConfig} loading={runtime.loading} onAuditStoryCards={runtime.auditStoryCards} onUpdateCardNow={runtime.updateStoryCardNow} />;
       case "brains":
         return <BrainsPage {...common} loading={runtime.loading} onUpdateBrainNow={runtime.updateBrainNow} onAuditBrains={runtime.auditBrains} onGenerateBrain={runtime.generateBrainFromName} />;
       case "triggers":

@@ -1,5 +1,5 @@
-import { generateMemoryDrafts } from "../memory/memoryDraft";
-import type { MemoryDraftRequest } from "../types/adventure";
+import { cardUpdateRequest, generateMemoryDrafts } from "../memory/memoryDraft";
+import type { MemoryDraftRequest, StoryCard } from "../types/adventure";
 import { applyResponseLengthHint } from "../providers/narrationConfig";
 import { compareLocalContexts } from "../providers/localCacheDiagnostics";
 export { applyResponseLengthHint } from "../providers/narrationConfig";
@@ -866,6 +866,23 @@ export function useAdventureRuntime(
     }
   }
 
+  async function updateStoryCardNow(card: StoryCard): Promise<"applied" | "pending" | "none"> {
+    if (!adventure || loading) throw new Error("Wait for the current operation to finish.");
+    setLoading(true);
+    setError(undefined);
+    try {
+      const proposals = await generateMemoryDrafts(adventure, activeProviderConfig, cardUpdateRequest(card));
+      if (adventureRef.current?.id !== adventure.id) throw new Error("Update stopped because the active adventure changed.");
+      if (!proposals.length) return "none";
+      const actions = proposals.map(proposal => ({ type: "ADD_MEMORY_PROPOSAL" as const, proposal }));
+      const status = reduceActions(adventure, actions).activeState.memoryProposals.find(p => p.id === proposals[0].id)?.status;
+      applyActionsAndPersist(actions);
+      return status === "approved" ? "applied" : status === "pending" ? "pending" : "none";
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function reconcileMemory(request: MemoryReconcileRequest) {
     if (!adventure || loading) return;
     setLoading(true);
@@ -1004,6 +1021,7 @@ Respond with ONLY the new content — no preamble, no labels, no explanation.`;
     updateBrainNow,
     updatePEComponentNow,
     createMemoryDraft,
+    updateStoryCardNow,
     reconcileMemory,
     auditStoryCards,
     auditComponents,

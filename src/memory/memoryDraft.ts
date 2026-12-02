@@ -211,13 +211,13 @@ function proposalFromResponse(request: MemoryDraftRequest, preview: ReturnType<t
     sourceTurnId: preview.entries.at(-1)?.id ?? "manual", sourceText: request.description + "\n\n" + preview.text,
     suggestedTriggers: (result.keys as string[] | undefined) ?? [], confidence: 1,
     rationale: typeof result.rationale === "string" ? result.rationale : "Requested AI draft; explicit approval required.",
-    status: "pending", userInitiated: true, requiresReview: true, targetId: request.targetId,
+    status: "pending", userInitiated: true, requiresReview: !request.oneClickUpdate, targetId: request.targetId,
     relationship: preview.relationship,
     storyCardType: request.destination === "storyCard" ? request.storyCardType : undefined,
     appendContent: request.destination === "storyCard" && Boolean(request.targetId),
     manualDraft: { componentType: request.destination === "component" ? request.componentType : undefined,
       inclusionPolicy: request.inclusionPolicy, targetSnapshot: preview.target ? draftTargetFingerprint(preview.target) : undefined,
-      context: structuredClone(request.context) },
+      context: structuredClone(request.context), ...(request.oneClickUpdate ? { oneClickUpdate: true } : {}) },
     createdAt: now, updatedAt: now,
   };
 }
@@ -225,4 +225,14 @@ function proposalFromResponse(request: MemoryDraftRequest, preview: ReturnType<t
 /** Single-draft compatibility helper for callers that request exactly one destination. */
 export async function generateMemoryDraft(adventure: Adventure, provider: ProviderConfig, request: MemoryDraftRequest): Promise<MemoryProposal | undefined> {
   return (await generateMemoryDrafts(adventure, provider, request))[0];
+}
+
+/** One-click "Update Now" request for a single Lore or Relationship card. */
+export function cardUpdateRequest(card: StoryCard): MemoryDraftRequest {
+  return {
+    oneClickUpdate: true, action: "suggest", destination: "storyCard", componentType: "custom", storyCardType: card.type,
+    intent: card.type === "relationship" ? "relationship" : "auto", targetId: card.id,
+    relationship: card.relationship, description: "", inclusionPolicy: "always",
+    context: { components: "all", componentIds: [], storyCardIds: card.relationship?.characterIds ?? [], recentEntryCount: 20 },
+  };
 }

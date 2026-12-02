@@ -1808,7 +1808,7 @@ function reduceAdventure(state: Adventure, action: AdventureAction): Adventure {
         if (!clean.userInitiated && !clean.placementValidation) return suppressed("Relationship extraction requires validated participant-aware placement.");
         if (proposalCoverage(state, clean)) return suppressed("Relationship fact already recorded or considered.");
         clean = reconcileRelationshipCreate(state, clean);
-        if (clean.manualDraft) return touchAdventure(state, { activeState: { ...state.activeState,
+        if (clean.manualDraft && !clean.manualDraft.oneClickUpdate) return touchAdventure(state, { activeState: { ...state.activeState,
           memoryProposals: [{ ...clean, status: "pending", requiresReview: true }, ...state.activeState.memoryProposals] } });
         clean.requiresReview = storyCardMustBeReviewed(state, clean) || Boolean(placementValidationError(state, clean));
         const next = touchAdventure(state, { activeState: { ...state.activeState,
@@ -1818,10 +1818,15 @@ function reduceAdventure(state: Adventure, action: AdventureAction): Adventure {
       }
       // A deliberate authoring request is a reviewable draft, not an automatic candidate.
       // Preserve explicit CREATE/target choices and allow the author to revise a prior draft.
+      // A card's Update Now button follows the adventure's auto-approve switches.
       if (clean.userInitiated && clean.manualDraft) {
-        clean = { ...clean, status: "pending", requiresReview: true };
-        return touchAdventure(state, { activeState: { ...state.activeState,
+        const oneClick = clean.manualDraft.oneClickUpdate === true;
+        if (oneClick && proposalCoverage(state, clean)) return suppressed("Factual delta already recorded or considered.");
+        clean = { ...clean, status: "pending", requiresReview: !oneClick };
+        const next = touchAdventure(state, { activeState: { ...state.activeState,
           memoryProposals: [clean, ...state.activeState.memoryProposals] } });
+        return oneClick && storyCardAutoApprovalBlockers(next, clean).length === 0
+          ? adventureReducer(next, { type: "APPROVE_MEMORY_PROPOSAL", proposalId: clean.id, automatic: true }) : next;
       }
       if (clean.proposedType === "storyCard" && clean.evaluationSource && clean.placementValidation && !placementValidationError(state, clean)) {
         clean = routeDatedLoreProposal(state, clean);
@@ -2003,7 +2008,7 @@ function reduceAdventure(state: Adventure, action: AdventureAction): Adventure {
       }
       // Reviewers can approve the displayed draft after edits or regeneration.
       // Background approvals still require matching source evidence and placement.
-      if (action.automatic && existing.manualDraft) return state;
+      if (action.automatic && existing.manualDraft && !existing.manualDraft.oneClickUpdate) return state;
       if (action.automatic && existing.proposedType === "storyCard" && existing.status !== "pending") return state;
       if (action.automatic && (existing.proposedType === "storyCard" ? storyCardAutoApprovalBlockers(state, existing).length > 0
         : (!suggestionSourceValid(state, existing) || existing.requiresReview

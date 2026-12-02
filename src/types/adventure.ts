@@ -744,6 +744,8 @@ export interface MemoryProposal {
     inclusionPolicy?: ContextInclusionPolicy;
     targetSnapshot?: string;
     context: MemoryDraftContext;
+    /** Set only by a card's Update Now button. */
+    oneClickUpdate?: boolean;
   };
   brainUpdateMode?: "append" | "replace";
   approvalFeedback?: string;
@@ -800,6 +802,8 @@ export interface MemoryDraftContext {
 }
 
 export interface MemoryDraftRequest {
+  /** Set only by a card's Update Now button; lets the result follow the adventure's auto-approve switches. */
+  oneClickUpdate?: boolean;
   /** Explicit additional update scope for a recent-play card review. */
   reviewSelectedCards?: boolean;
   action: "draft" | "suggest";
