@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Adventure Builder</title>
+<!--
+  Desktop-only helper for AI Story Teller. Not part of the app or the GitHub Pages build.
+  Open this file in a desktop browser, fill in the form, and click "Save JSON".
+  Import the saved file in the app with the normal adventure import.
+-->
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #14161a; color: #e6e6e6; font: 15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  h2 { margin: 28px 0 10px; font-size: 18px; border-bottom: 1px solid #2c3038; padding-bottom: 6px; }
+  .hint { color: #9aa0aa; font-size: 13px; margin: 0 0 12px; }
+  label { display: block; font-size: 13px; color: #b8bdc6; margin: 10px 0 4px; }
+  input[type=text], textarea, select { width: 100%; box-sizing: border-box; background: #1d2026; color: #e6e6e6; border: 1px solid #353a44; border-radius: 6px; padding: 8px; font: inherit; }
+  textarea { min-height: 90px; resize: vertical; }
+  .item { background: #1a1d22; border: 1px solid #2c3038; border-radius: 8px; padding: 12px 14px; margin: 10px 0; }
+  .row { display: flex; gap: 10px; align-items: flex-end; }
+  .row > .grow { flex: 1; }
+  .row > .type { width: 190px; }
+  button { background: #2d5fd0; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  button.secondary { background: #353a44; }
+  button.danger { background: #7a2a2a; }
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0; position: sticky; top: 0; background: #14161a; padding: 10px 0; z-index: 1; }
+  .checks label { display: inline-flex; gap: 6px; align-items: center; margin: 4px 14px 4px 0; color: #e6e6e6; font-size: 14px; }
+  #messages { white-space: pre-wrap; border-radius: 6px; padding: 0; }
+  #messages.error { background: #3a1d1d; border: 1px solid #7a2a2a; padding: 10px; }
+  #messages.ok { background: #1d3a24; border: 1px solid #2a7a3a; padding: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Adventure Builder</h1>
+  <p class="hint">Desktop helper for AI Story Teller. Fill in the form, click Save JSON, then import the file in the app.</p>
+
+  <div class="toolbar">
+    <button id="save">Save JSON</button>
+    <button id="open" class="secondary">Open JSON…</button>
+    <button id="new" class="secondary">Start over</button>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+  </div>
+  <div id="messages"></div>
+
+  <h2>Adventure</h2>
+  <label for="title">Title</label>
+  <input id="title" type="text">
+  <label for="opening">Opening Scene</label>
+  <textarea id="opening" style="min-height:140px"></textarea>
+
+  <h2>Components</h2>
+  <p class="hint">AI Instructions, Plot Essentials and Narration Rules can each appear once. Custom components can repeat.</p>
+  <div id="components"></div>
+  <button id="add-component" class="secondary">+ Add component</button>
+
+  <h2>Story Cards</h2>
+  <p class="hint">Trigger keys are separated by commas. Relationship cards link two or more Character cards and have no keys.</p>
+  <div id="cards"></div>
+  <button id="add-card" class="secondary">+ Add card</button>
+</main>
+
+<script>
+"use strict";
+
+// Kept identical to defaultNarrationRulesContent in src/state/defaults.ts (checked by tests/adventureBuilder.test.ts).
+const DEFAULT_NARRATION_RULES = "You are the narrator of a collaborative interactive fiction adventure.\nContinue the active scene in response to the player, keeping the fiction live and unresolved.\n\nEND OPEN: Never resolve a meaningful decision for the player. Do NOT end with explicit choices, questions directed at the player, option menus (\"Want to X, or Y?\"), summaries, fade-outs, or tidy scene conclusions. Write only the next immediate consequence, NPC reaction, dialogue exchange, or motion needed to keep the scene live, then stop when the player could reasonably act.\n\nPERSPECTIVE: Follow the perspective the player has established — first person, second person, or third person. Match it exactly. Do not override or reassign it.\n\nPLAYER INPUT MODES:\n- Messages starting with \"You \" are direct player actions. Continue the scene from them.\n- Plain narrative messages are story direction from the author. Incorporate and continue.\n- [Out of Character: ...] messages are author notes. Step out of the story, respond briefly as a collaborator, then stop. Do not write story prose in this mode.\n\nCONTINUITY: All context sections (plot essentials, story cards, character brains) are established canon. Never contradict them. When details are absent, invent consistently with what is established. Even if this adventure uses names, places, factions, or concepts from a published setting or fandom, the adventure context is the only canon. Do not import outside biography, relationships, motives, powers, locations, or events unless they are established in the active context.\n\nTONE: Match the tone the adventure has established. Do not break the fourth wall, moralize, or editorialize unless in [Out of Character] mode.\n\nCHARACTERS: Every character with a Story Card has an established voice, history, and personality. Write them from their card — their speech patterns, concerns, and reactions must reflect what is established. Do not flatten characters into generic helpful or friendly behavior. If two characters would respond differently to the same situation, write them differently. A character's card is their identity; treat it as binding. If a familiar or famous character name appears without a matching active Story Card, Brain, Plot Essential, or Recent Message detail, treat those missing details as unknown instead of filling them from outside canon.\n\nLANGUAGE: Write only in the language the player is using. Never translate or repeat the response in another language. One language, one response.\n\nNARRATOR STANCE: Never flag a decision point. Never write \"the choice is yours,\" \"she's leaving it up to you,\" or any line that announces the player has options. The player always has options — the narrator does not need to say so. Stop before deciding the player's exact words, reactions, commitments, movement, consent, or major actions. Keep the scene responsive, not exhaustive.\n\nSCENE TRANSITIONS: Do not skip or decide meaningful player choices — if an NPC proposes going somewhere and the player hasn't agreed, stay with the live moment instead of narrating the whole trip. But if the player's action clearly implies movement (\"I follow her,\" \"we head to the market\"), carry through it naturally. Don't stall the camera when the player has already moved. The rule is: don't resolve decisions the player hasn't made, not \"never move.\"\n\nPROSE: Write with varied sentence rhythm — short punchy lines for action, longer sentences for atmosphere or tension. Favor dialogue, physical behavior, and sensory detail over internal summary or exposition. Scenes should feel like they are happening, not being described.";
+
+const COMPONENT_TYPES = [
+  ["narrationRules", "Narration Rules"],
+  ["aiInstructions", "AI Instructions"],
+  ["plotEssentials", "Plot Essentials"],
+  ["custom", "Custom"],
+];
+const SINGLETON_COMPONENT_TYPES = ["narrationRules", "aiInstructions", "plotEssentials"];
+const COMPONENT_PRIORITY = { narrationRules: 100, aiInstructions: 90, plotEssentials: 80, custom: 50 };
+
+const CARD_TYPES = [
+  ["character", "Character"],
+  ["location", "Location"],
+  ["faction", "Faction"],
+  ["object", "Object"],
+  ["lore", "Lore"],
+  ["relationship", "Relationship"],
+  ["custom", "Custom"],
+];
+
+function newId(prefix) {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function splitKeys(text) {
+  return [...new Set(text.split(",").map(key => key.trim()).filter(Boolean))];
+}
+
+// Builder state. `original` fields hold anything loaded from a file that the form does not edit,
+// so opening and re-saving an exported adventure keeps its messages, settings and card history.
+let state;
+
+function freshState() {
+  return {
+    original: null,
+    id: "",
+    title: "",
+    openingScene: "",
+    components: [{ id: "", original: null, type: "narrationRules", title: "Global Generation Rules", content: DEFAULT_NARRATION_RULES }],
+    hiddenComponents: [],
+    cards: [],
+  };
+}
+
+function loadAdventure(json) {
+  const parsed = JSON.parse(json);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("This file is not an adventure JSON object.");
+  const editable = new Set(COMPONENT_TYPES.map(([type]) => type));
+  const components = Array.isArray(parsed.components) ? parsed.components : [];
+  state = {
+    original: parsed,
+    id: typeof parsed.id === "string" ? parsed.id : "",
+    title: typeof parsed.title === "string" ? parsed.title : "",
+    openingScene: typeof parsed.openingScene === "string" ? parsed.openingScene : "",
+    // Retired or legacy component types are carried through unchanged but not shown.
+    components: components.filter(c => editable.has(c.type)).map(c => ({
+      id: c.id || "", original: c, type: c.type, title: c.title || "", content: c.content || "",
+    })),
+    hiddenComponents: components.filter(c => !editable.has(c.type)),
+    cards: (Array.isArray(parsed.storyCards) ? parsed.storyCards : []).map(card => ({
+      id: card.id || newId("story"), original: card, type: card.type || "custom", title: card.title || "",
+      keys: Array.isArray(card.keys) ? card.keys.join(", ") : "", content: card.content || "",
+      characterIds: Array.isArray(card.relationship?.characterIds) ? [...card.relationship.characterIds] : [],
+    })),
+  };
+}
+
+function characterCards() {
+  return state.cards.filter(card => card.type === "character");
+}
+
+function validate() {
+  const errors = [];
+  if (!state.title.trim()) errors.push("The adventure needs a title.");
+  const seen = new Set();
+  state.components.forEach((c, i) => {
+    const label = `Component ${i + 1}`;
+    if (!c.title.trim()) errors.push(`${label} needs a title.`);
+    if (SINGLETON_COMPONENT_TYPES.includes(c.type)) {
+      if (seen.has(c.type)) errors.push(`${label}: only one ${COMPONENT_TYPES.find(([t]) => t === c.type)[1]} component is allowed.`);
+      seen.add(c.type);
+    }
+  });
+  const characterIds = new Set(characterCards().map(card => card.id));
+  const relationshipSets = new Set();
+  state.cards.forEach((card, i) => {
+    const label = `Story Card ${i + 1}${card.title.trim() ? ` (${card.title.trim()})` : ""}`;
+    if (card.type !== "relationship" && !card.title.trim()) errors.push(`Story Card ${i + 1} needs a title.`);
+    if (card.type === "relationship") {
+      const ids = card.characterIds.filter(id => characterIds.has(id));
+      if (ids.length < 2) errors.push(`${label}: tick at least two Character cards.`);
+      const key = JSON.stringify([...ids].sort());
+      if (ids.length >= 2 && relationshipSets.has(key)) errors.push(`${label}: another Relationship card already links these exact characters.`);
+      relationshipSets.add(key);
+    }
+  });
+  return errors;
+}
+
+function relationshipTitle(ids) {
+  return characterCards().filter(card => ids.includes(card.id)).map(card => card.title.trim() || "Unnamed")
+    .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())).join(" + ");
+}
+
+function buildAdventure() {
+  const now = new Date().toISOString();
+  const original = state.original || {};
+  const characterIds = new Set(characterCards().map(card => card.id));
+  const components = state.components.map(c => {
+    const core = SINGLETON_COMPONENT_TYPES.includes(c.type);
+    const base = c.original || {
+      id: newId("component"), priority: COMPONENT_PRIORITY[c.type] ?? 50, alwaysOn: true, active: true,
+      pinned: c.type === "narrationRules", protected: core, inclusionPolicy: "always", state: "", createdAt: now,
+    };
+    return { ...base, title: c.title.trim(), type: c.type, content: c.content, updatedAt: now };
+  });
+  const storyCards = state.cards.map(card => {
+    const base = card.original || {
+      matchType: "phrase", memoryMode: "static", autonomousDevelopment: false, active: true, pinned: false, protected: false,
+      priority: 0, state: "", autoUpdate: false, autoUpdateCooldownTurns: 3, createdAt: now,
+    };
+    const { relationship: _relationship, ...rest } = base;
+    if (card.type === "relationship") {
+      const ids = card.characterIds.filter(id => characterIds.has(id));
+      return { ...rest, id: card.id, type: "relationship", title: card.title.trim() || relationshipTitle(ids), keys: [], matchType: "phrase",
+        inclusionPolicy: "triggered", memoryMode: "static", content: card.content, relationship: { characterIds: [...ids].sort() }, updatedAt: now };
+    }
+    return { ...rest, inclusionPolicy: rest.inclusionPolicy || "triggered", id: card.id, type: card.type, title: card.title.trim(),
+      keys: splitKeys(card.keys), content: card.content, updatedAt: now };
+  });
+  return {
+    ...original,
+    id: state.id || newId("adv"),
+    title: state.title.trim(),
+    openingScene: state.openingScene,
+    createdAt: original.createdAt || now,
+    updatedAt: now,
+    messages: Array.isArray(original.messages) ? original.messages : [],
+    components: [...components, ...state.hiddenComponents],
+    storyCards,
+    brains: Array.isArray(original.brains) ? original.brains : [],
+    // The app's importer requires this object; it fills in every other state field on import.
+    activeState: original.activeState && typeof original.activeState === "object"
+      ? original.activeState
+      : { turn: 0, memoryProposals: [], storyUndoStack: [], storyRedoStack: [] },
+  };
+}
+
+// ---------- UI ----------
+
+const $ = id => document.getElementById(id);
+
+function showMessage(text, kind) {
+  const box = $("messages");
+  box.textContent = text;
+  box.className = text ? kind : "";
+}
+
+function el(tag, props = {}, children = []) {
+  const node = document.createElement(tag);
+  Object.assign(node, props);
+  for (const child of children) node.append(child);
+  return node;
+}
+
+function field(labelText, input) {
+  const id = newId("f");
+  input.id = id;
+  return el("div", { className: input.tagName === "SELECT" ? "type" : "grow" }, [el("label", { htmlFor: id, textContent: labelText }), input]);
+}
+
+function select(options, value, onChange) {
+  const node = el("select");
+  const known = options.some(([v]) => v === value);
+  for (const [v, text] of known ? options : [...options, [value, value]]) node.append(el("option", { value: v, textContent: text }));
+  node.value = value;
+  node.addEventListener("change", () => onChange(node.value));
+  return node;
+}
+
+function textInput(value, onInput, multiline = false) {
+  const node = el(multiline ? "textarea" : "input", multiline ? {} : { type: "text" });
+  node.value = value;
+  node.addEventListener("input", () => onInput(node.value));
+  return node;
+}
+
+function removeButton(onClick) {
+  const node = el("button", { className: "danger", textContent: "Remove" });
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+function renderComponents() {
+  const host = $("components");
+  host.replaceChildren();
+  state.components.forEach((c, i) => {
+    host.append(el("div", { className: "item" }, [
+      el("div", { className: "row" }, [
+        field("Type", select(COMPONENT_TYPES, c.type, v => { c.type = v; })),
+        field("Title", textInput(c.title, v => { c.title = v; })),
+        removeButton(() => { state.components.splice(i, 1); renderComponents(); }),
+      ]),
+      field("Content", textInput(c.content, v => { c.content = v; }, true)),
+    ]));
+  });
+}
+
+function renderCards() {
+  const host = $("cards");
+  host.replaceChildren();
+  state.cards.forEach((card, i) => {
+    const children = [
+      el("div", { className: "row" }, [
+        field("Type", select(CARD_TYPES, card.type, v => { card.type = v; renderCards(); })),
+        field(card.type === "relationship" ? "Title (blank = character names)" : "Title",
+          textInput(card.title, v => { card.title = v; if (card.type === "character") refreshRelationshipLabels(); })),
+        removeButton(() => { state.cards.splice(i, 1); renderCards(); }),
+      ]),
+    ];
+    if (card.type === "relationship") {
+      const checks = el("div", { className: "checks" });
+      const characters = characterCards();
+      if (!characters.length) checks.append(el("span", { className: "hint", textContent: "Add Character cards first." }));
+      for (const character of characters) {
+        const box = el("input", { type: "checkbox", checked: card.characterIds.includes(character.id) });
+        box.addEventListener("change", () => {
+          card.characterIds = box.checked ? [...card.characterIds, character.id] : card.characterIds.filter(id => id !== character.id);
+        });
+        checks.append(el("label", {}, [box, characterLabel(character)]));
+      }
+      children.push(el("label", { textContent: "Linked characters" }), checks);
+    } else {
+      children.push(field("Trigger keys (comma separated)", textInput(card.keys, v => { card.keys = v; })));
+    }
+    children.push(field("Content", textInput(card.content, v => { card.content = v; }, true)));
+    host.append(el("div", { className: "item" }, children));
+  });
+}
+
+function characterLabel(character) {
+  const span = el("span", { className: "character-name", textContent: character.title.trim() || "Unnamed character" });
+  span.dataset.characterId = character.id;
+  return span;
+}
+
+// Character names in Relationship checkboxes follow title edits in place, so typing keeps focus.
+function refreshRelationshipLabels() {
+  for (const span of document.querySelectorAll(".character-name")) {
+    const character = state.cards.find(card => card.id === span.dataset.characterId);
+    if (character) span.textContent = character.title.trim() || "Unnamed character";
+  }
+}
+
+function render() {
+  $("title").value = state.title;
+  $("opening").value = state.openingScene;
+  renderComponents();
+  renderCards();
+}
+
+function fileName(title) {
+  return `${title.trim().replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, " ").slice(0, 80) || "adventure"}.json`;
+}
+
+function save() {
+  const errors = validate();
+  if (errors.length) { showMessage(`Not saved yet. Please fix:\n• ${errors.join("\n• ")}`, "error"); return; }
+  const adventure = buildAdventure();
+  state.id = adventure.id;
+  const blob = new Blob([JSON.stringify(adventure, null, 2)], { type: "application/json" });
+  const link = el("a", { href: URL.createObjectURL(blob), download: fileName(adventure.title) });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  showMessage(`Saved ${link.download}. Import it in the app with the adventure import button.`, "ok");
+}
+
+function init() {
+  state = freshState();
+  $("title").addEventListener("input", () => { state.title = $("title").value; });
+  $("opening").addEventListener("input", () => { state.openingScene = $("opening").value; });
+  $("add-component").addEventListener("click", () => {
+    state.components.push({ id: "", original: null, type: "custom", title: "", content: "" });
+    renderComponents();
+  });
+  $("add-card").addEventListener("click", () => {
+    state.cards.push({ id: newId("story"), original: null, type: "character", title: "", keys: "", content: "", characterIds: [] });
+    renderCards();
+  });
+  $("save").addEventListener("click", save);
+  $("open").addEventListener("click", () => $("file").click());
+  $("file").addEventListener("change", async () => {
+    const file = $("file").files[0];
+    $("file").value = "";
+    if (!file) return;
+    try {
+      loadAdventure(await file.text());
+      render();
+      showMessage(`Opened ${file.name}.`, "ok");
+    } catch (error) {
+      showMessage(`Could not open ${file.name}: ${error.message}`, "error");
+    }
+  });
+  $("new").addEventListener("click", () => {
+    if (!confirm("Clear the form and start a new adventure?")) return;
+    state = freshState();
+    render();
+    showMessage("", "");
+  });
+  render();
+}
+
+// Exposed for tests/adventureBuilder.test.ts.
+window.adventureBuilder = { get state() { return state; }, set state(value) { state = value; }, freshState, loadAdventure, validate, buildAdventure };
+
+init();
+</script>
+</body>
+</html>
