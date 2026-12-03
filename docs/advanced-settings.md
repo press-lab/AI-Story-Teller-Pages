@@ -30,6 +30,10 @@ How many recent chat turns to keep verbatim in the context. Beyond this cap, old
 
 The newest N entries are never dropped for budget. The minimum is 1, so the player's newest action is always sent, even when Max Recent Messages is 0. Protected and older entries share one newest-first list: Protected 12 with Max 50 sends the newest 12, never cut, plus up to 38 older entries that fill leftover space. No entry is sent twice. When Protected is larger than Max, Protected wins. The Trigger Recent Message Window only scans for triggers; it sends nothing by itself.
 
+### Autonomous Subjects Per Request
+
+The most autonomous subjects one request can carry. Default 1. When more are due, the longest-waiting subject goes first, then higher card priority; the rest stay due for the next turn. With several subjects on short ranges, they take turns. See [Autonomous World Development](autonomous-world-development.md).
+
 ### Memory Priority Mode
 
 Controls the *order* things get dropped when the context is over budget.

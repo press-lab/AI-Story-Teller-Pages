@@ -19,6 +19,7 @@ import type { GlobalAdventureSettings, ProviderPreset, RuntimeProviderSettings, 
 import { defaultUiPreferences } from "./pageTypes";
 import { CheckboxField, Field, JsonTextarea, NumberInput } from "./shared";
 import { protectedRecentCount, recentEntriesSummary } from "../contextBuilder/contextBuilder";
+import { autonomousSubjectsPerRequest } from "../memory/autonomousSchedule";
 import {
   lightTokenBudgetPreset,
   defaultTokenBudgetSettings,
@@ -461,6 +462,13 @@ export function SettingsPage({
                   min={1}
                   value={protectedRecentCount(activeSettings.tokenBudgetSettings)}
                   onChange={(value) => updateBudget({ protectedRecentMessages: Math.max(1, value) })}
+                />
+              </Field>
+              <Field label="Autonomous Subjects Per Request">
+                <NumberInput
+                  min={1}
+                  value={autonomousSubjectsPerRequest(activeSettings.tokenBudgetSettings)}
+                  onChange={(value) => updateBudget({ autonomousSubjectsPerRequest: Math.max(1, value) })}
                 />
               </Field>
               <Field label="Memory Priority Mode">

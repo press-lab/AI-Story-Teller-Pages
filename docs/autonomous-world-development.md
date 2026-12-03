@@ -14,6 +14,7 @@ On a turn that carries memory notes:
 
 - A subject that is not due sends nothing. When no subject is due, the autonomous rules are left out too.
 - A due subject already in the narration context is skipped but counted: nothing is sent, and its next due turn is rolled. A pinned subject never counts as in the scene.
+- **Autonomous Subjects Per Request** (Settings → Context Budget, default 1) caps how many due subjects one request carries. The longest-waiting subject goes first, then higher card priority, then card order. The rest stay due for the next turn. Because the app rejects a second event for the same subject, one subject per request also means at most one autonomous event per request.
 - A due subject cut for budget leaves the subject list in the same prompt and stays due.
 - Schedule rolls apply only after the turn succeeds. A failed request leaves subjects due.
 

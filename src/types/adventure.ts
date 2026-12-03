@@ -541,6 +541,8 @@ export interface TokenBudgetSettings {
   recentMessageWindow: number;
   /** The newest N entries are never dropped for budget. Minimum 1, the player's newest action. */
   protectedRecentMessages?: number;
+  /** Most autonomous subjects sent in one request. Other due subjects stay due. Minimum 1, default 1. */
+  autonomousSubjectsPerRequest?: number;
   sectionBudgets: Partial<Record<ContextSectionKind, number>>;
 }
 

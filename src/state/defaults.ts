@@ -33,6 +33,7 @@ export const defaultTokenBudgetSettings: TokenBudgetSettings = {
   allowSystemToDropUnpinnedTriggeredCards: true,
   recentMessageWindow: 12,
   protectedRecentMessages: 1,
+  autonomousSubjectsPerRequest: 1,
   sectionBudgets: {
     recentMessages: 6000,
   },

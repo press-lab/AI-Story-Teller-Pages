@@ -71,6 +71,29 @@ describe("autonomous subjects in the Play request", () => {
     expect(batch?.autonomousSchedule).toEqual([{ storyCardId: "team", nextDueTurn: 4 }]);
   });
 
+  it("sends one due subject per request by default, longest waiting first, and leaves the rest due", async () => {
+    const a = heroFixture();
+    a.storyCards.push(makeStoryCard({ id: "syndicate", title: "Gravel Syndicate", type: "faction", keys: ["Gravel Syndicate"],
+      content: "A smuggling ring. SYNDICATE-CARD", autonomousDevelopment: true }));
+    a.activeState.autonomousNextDueTurn = { team: 1, syndicate: 0 };
+    const { context, batch } = await prepareNarrationContext(a, "story", { currentInput: "I read by the fireplace." }, () => 0);
+    expect(payloadText(context)).toContain("SYNDICATE-CARD");
+    expect(payloadText(context)).not.toContain("END-OF-TEAM-CARD");
+    expect(batch?.autonomousSchedule).toEqual([{ storyCardId: "syndicate", nextDueTurn: 2 }]);
+
+    a.tokenBudgetSettings = { ...a.tokenBudgetSettings, autonomousSubjectsPerRequest: 2 };
+    const both = await prepareNarrationContext(a, "story", { currentInput: "I read by the fireplace." }, () => 0);
+    expect(payloadText(both.context)).toContain("SYNDICATE-CARD");
+    expect(payloadText(both.context)).toContain("END-OF-TEAM-CARD");
+  });
+
+  it("breaks waiting-time ties by higher card priority", () => {
+    const a = heroFixture();
+    a.storyCards.push(makeStoryCard({ id: "syndicate", title: "Gravel Syndicate", type: "faction", content: "x",
+      autonomousDevelopment: true, priority: 99 }));
+    expect(planAutonomousTurn(a, 1, new Set()).send).toEqual(["syndicate"]);
+  });
+
   it("sends nothing autonomous before the subject is due", async () => {
     const a = heroFixture();
     a.activeState.autonomousNextDueTurn = { team: 9 };

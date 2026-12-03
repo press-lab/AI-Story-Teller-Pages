@@ -1,5 +1,5 @@
 import { resolveChainedStoryCardTriggers } from "../contextBuilder/chainedStoryCardTriggers";
-import type { Adventure, ContextItem, StoryCard } from "../types/adventure";
+import type { Adventure, ContextItem, StoryCard, TokenBudgetSettings } from "../types/adventure";
 import { eligibleAutonomousSubjects } from "./autonomousLore";
 import { storyCardContextContent } from "./storyCardPolicy";
 
@@ -20,11 +20,19 @@ export function rollNextDueTurn(card: StoryCard, turn: number, random: () => num
 /** A pinned card is always in context, so it never counts as being in the scene. */
 const inScene = (card: StoryCard, onScreen: ReadonlySet<string>) => !card.pinned && onScreen.has(card.id);
 
-/** Due subjects: sendable ones, and in-scene ones that are skipped but counted. */
+/** Most autonomous subjects sent in one request. Missing or invalid means 1. */
+export function autonomousSubjectsPerRequest(settings: Pick<TokenBudgetSettings, "autonomousSubjectsPerRequest">): number {
+  return Math.max(1, Math.floor(Number(settings.autonomousSubjectsPerRequest) || 1));
+}
+
+/** Due subjects to send (longest waiting, then higher priority, up to the per-request limit), and
+ * in-scene ones that are skipped but counted. Due subjects past the limit stay due for the next turn. */
 export function planAutonomousTurn(adventure: Adventure, turn: number, onScreen: ReadonlySet<string>) {
-  const due = eligibleAutonomousSubjects(adventure)
-    .filter(card => (adventure.activeState.autonomousNextDueTurn?.[card.id] ?? 0) <= turn);
-  return { send: due.filter(card => !inScene(card, onScreen)).map(card => card.id),
+  const dueTurn = (card: StoryCard) => adventure.activeState.autonomousNextDueTurn?.[card.id] ?? 0;
+  const due = eligibleAutonomousSubjects(adventure).filter(card => dueTurn(card) <= turn);
+  const ready = due.filter(card => !inScene(card, onScreen))
+    .sort((a, b) => dueTurn(a) - dueTurn(b) || b.priority - a.priority);
+  return { send: ready.slice(0, autonomousSubjectsPerRequest(adventure.tokenBudgetSettings)).map(card => card.id),
     countedOnScreen: due.filter(card => inScene(card, onScreen)).map(card => card.id) };
 }
 
