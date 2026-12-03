@@ -4,7 +4,8 @@ import { routeLooseMemoryOperations } from "../memory/looseMemoryRouter";
 import { parseLooseMemoryOperations } from "../memory/looseMemoryParser";
 import { storyMemoryMessages } from "../memory/memoryEvidenceWindow";
 import { buildInlineMemoryInstruction, inlineMemoryReferences, prepareSinglePassMemoryBatch, type PreparedSinglePassMemoryBatch } from "../memory/singlePassMemory";
-import { hasVisibleStory, splitLeadingMemoryNotes } from "../memory/onePassMemory";
+import { AUTONOMOUS_SUBJECT_REF, ONE_PASS_MEMORY_ID, hasVisibleStory, splitLeadingMemoryNotes } from "../memory/onePassMemory";
+import { autonomousScheduleEntries, narrationStoryCardIds, planAutonomousTurn } from "../memory/autonomousSchedule";
 import { INLINE_NOTE_LIMIT } from "../memory/singlePassMemory";
 import { buildContext, extractInlineThoughts } from "../contextBuilder/contextBuilder";
 import { runContinuityCheck, scanForRiskyClaims } from "../continuityLint";
@@ -101,7 +102,8 @@ export function latestAssistantOutput(adventure: Adventure): string | undefined 
 
 type NarrationContextOptions = NonNullable<Parameters<typeof buildContext>[1]>;
 
-export async function prepareNarrationContext(adventure: Adventure, mode: InputMode, options: NarrationContextOptions) {
+export async function prepareNarrationContext(adventure: Adventure, mode: InputMode, options: NarrationContextOptions,
+  random: () => number = Math.random) {
   const context = buildContext(adventure, options);
   const settings = adventure.memoryDetectionSettings;
   const turn = (adventure.activeState.memoryRecoveryStoryTurn ?? 0) + 1;
@@ -111,12 +113,25 @@ export async function prepareNarrationContext(adventure: Adventure, mode: InputM
     || source?.memoryEvaluation?.pipeline !== "singlePass" || source.memoryEvaluation.status !== "pending"
     || source.memoryEvaluation.attempts !== 0) return { context };
 
-  const batch = await prepareSinglePassMemoryBatch(adventure, [source.id], { allowAutonomousDevelopment: true, autonomousSourceId: source.id });
-  const inlineMemory = buildInlineMemoryInstruction(adventure, batch, context);
-  const combined = buildContext(adventure, { ...options, inlineMemory, inlineMemorySource: source,
-    inlineMemoryReferences: inlineMemoryReferences(adventure, batch) });
-  return combined.totalEstimatedTokens <= adventure.tokenBudgetSettings.maxContextTokens
-    ? { context: combined, batch } : { context };
+  // Only due subjects are sent. A due subject already in the scene is skipped but counted.
+  // Everything below is local: the turn still makes exactly one provider request.
+  const onScreen = narrationStoryCardIds(context);
+  const plan = planAutonomousTurn(adventure, turn, onScreen);
+  let sendIds = plan.send;
+  for (;;) {
+    const batch = await prepareSinglePassMemoryBatch(adventure, [source.id], { allowAutonomousDevelopment: true,
+      autonomousSourceId: source.id, autonomousSubjectIds: sendIds, autonomousOnScreen: onScreen });
+    const inlineMemory = buildInlineMemoryInstruction(adventure, batch, context);
+    const combined = buildContext(adventure, { ...options, inlineMemory, inlineMemorySource: source,
+      inlineMemoryReferences: inlineMemoryReferences(adventure, batch) });
+    // A subject cut for budget leaves the subject list too, and stays due.
+    const systemIds = new Set(combined.sections.find(section => section.id === "system")?.items.map(item => item.id) ?? []);
+    const kept = sendIds.filter(id => systemIds.has(ONE_PASS_MEMORY_ID + ":" + AUTONOMOUS_SUBJECT_REF + id));
+    if (kept.length < sendIds.length) { sendIds = kept; continue; }
+    if (combined.totalEstimatedTokens > adventure.tokenBudgetSettings.maxContextTokens) return { context };
+    batch.autonomousSchedule = autonomousScheduleEntries(adventure, [...sendIds, ...plan.countedOnScreen], turn, random);
+    return { context: combined, batch };
+  }
 }
 
 interface ApplyProviderResponseOptions {
@@ -249,6 +264,9 @@ export async function applyProviderResponse({
       next = adventureReducer(next, { type: "MARK_MEMORY_SOURCE_QUIET", sourceId, reason: unreadable ? "unreadable_notes" : "no_notes" });
       next = adventureReducer(next, { type: "COUNT_INLINE_MEMORY_OUTCOME", outcome: unreadable ? "unreadable" : "quiet" });
     }
+    // Subjects sent or counted roll their next due turn only after the turn succeeds.
+    if (inlineMemoryBatch.autonomousSchedule?.length)
+      next = adventureReducer(next, { type: "SCHEDULE_AUTONOMOUS_SUBJECTS", entries: inlineMemoryBatch.autonomousSchedule });
   }
   const memoryFallbackSourceIds = mode === "comms" ? [] : quietStreakSources(next);
   return { adventure: next, responseContent: finalContent, continuityCorrected, memoryFallbackSourceIds };

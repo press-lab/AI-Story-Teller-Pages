@@ -50,6 +50,7 @@ Do not directly mutate adventure objects in components, trigger engines, importe
 - Protected means non-droppable during token truncation. Pinned means prioritized, not automatically non-droppable.
 - Only the system shell and user-marked protected context are absolutely non-droppable.
 - Budget cuts are controlled by `memoryPriorityMode`, `allowSystemToPrioritizeMemory`, `allowSystemToDropUnpinnedTriggeredCards`.
+- The newest `protectedRecentMessages` entries (minimum 1) are non-droppable; they are the newest part of the same Max Recent Messages list, never sent twice. Every mode drops older unprotected messages first, then autonomous one-layer story cards, then autonomous subjects.
 - In `userLocked`, drop older recent messages before memory when possible. In `systemSuggested`, the lowest scored unprotected item may drop first. In `hybrid`, system-suggested memory can drop before user-locked context.
 - Log excluded context items with `budget_exceeded`, `inactive`, `cooldown`, or `not_triggered`.
 - Log context build decisions for inclusion, exclusion, truncation, and ordering. Include `generatedBy` in ordering decisions.
@@ -61,6 +62,10 @@ Do not directly mutate adventure objects in components, trigger engines, importe
 - AI must not mutate AI Instructions, Author's Note, provider config, trigger definitions, quest definitions, raw imports, or the system shell.
 - Memory Inbox proposals live in `activeState.memoryProposals`; approving/rejecting/ignoring proposals must go through reducer actions.
 - Do not add silent stubs. If a feature is incomplete, label it clearly in both code and UI.
+
+## Terminology
+
+Cards pulled in one layer deep from an autonomous subject are **one-layer story cards**. Do not call them "member cards"; the user finds that confusing.
 
 ## Memory Placement Policy
 

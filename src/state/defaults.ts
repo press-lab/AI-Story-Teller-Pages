@@ -32,6 +32,7 @@ export const defaultTokenBudgetSettings: TokenBudgetSettings = {
   allowSystemToPrioritizeMemory: false,
   allowSystemToDropUnpinnedTriggeredCards: true,
   recentMessageWindow: 12,
+  protectedRecentMessages: 1,
   sectionBudgets: {
     recentMessages: 6000,
   },
@@ -294,6 +295,7 @@ export function makeStoryCard(overrides: Omit<Partial<StoryCard>, "type"> & { ty
     eventMemory: overrides.eventMemory,
     lore: overrides.lore,
     autonomousDevelopment: overrides.autonomousDevelopment === true,
+    ...(overrides.autonomousFrequency ? { autonomousFrequency: overrides.autonomousFrequency } : {}),
     relationship: overrides.relationship,
     memoryMode,
     compactKind: overrides.compactKind,

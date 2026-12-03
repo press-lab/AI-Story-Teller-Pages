@@ -1,4 +1,5 @@
 import { autonomousSubjectNames, isAutonomousLore, isEligibleAutonomousSubject } from "../memory/autonomousLore";
+import { normalizeAutonomousFrequency } from "../memory/autonomousSchedule";
 import { RelationshipParticipants } from "./RelationshipParticipants";
 import { linkedRelationships, relationshipCardError, relationshipMatches, relationshipTitle, relationshipWriteError, validateRelationshipIds } from "../memory/relationshipCards";
 import { StoryCardTriggerCleanup } from "./StoryCardTriggerCleanup";
@@ -686,6 +687,10 @@ export function StoryCardsPage({
                       onChange={(checked) => dispatch({ type: "UPDATE_STORY_CARD", storyCardId: card.id, patch: { autonomousDevelopment: checked } })}
                     />
                     <p className="muted">Allow the memory model to generate independent off-screen developments involving this subject.</p>
+                    {card.autonomousDevelopment === true && <AutonomousFrequencyFields card={card}
+                      nextDueTurn={adventure.activeState.autonomousNextDueTurn?.[card.id] ?? 0}
+                      currentTurn={(adventure.activeState.memoryRecoveryStoryTurn ?? 0) + 1}
+                      onChange={(autonomousFrequency) => dispatch({ type: "UPDATE_STORY_CARD", storyCardId: card.id, patch: { autonomousFrequency } })} />}
                   </div>}
                   <div className="grid three story-card-primary-fields">
                     <Field label="Title">
@@ -902,4 +907,26 @@ export function StoryCardsPage({
       ))}
     </section>
   );
+}
+
+function AutonomousFrequencyFields({ card, nextDueTurn, currentTurn, onChange }: {
+  card: StoryCard; nextDueTurn: number; currentTurn: number;
+  onChange: (frequency: { minTurns: number; maxTurns: number }) => void;
+}) {
+  const { minTurns, maxTurns } = normalizeAutonomousFrequency(card.autonomousFrequency);
+  const set = (min: number, max: number) => onChange(normalizeAutonomousFrequency({ minTurns: min, maxTurns: Math.max(min, max) }));
+  return <>
+    <div className="grid two">
+      <Field label="Consider every (fewest story turns)">
+        <NumberInput min={1} value={minTurns} onChange={(value) => set(value, maxTurns)} />
+      </Field>
+      <Field label="to (most story turns)">
+        <NumberInput min={1} value={maxTurns} onChange={(value) => set(Math.min(minTurns, value), value)} />
+      </Field>
+    </div>
+    <p className="muted">
+      {nextDueTurn <= currentTurn ? "Due now." : `Next consideration: story turn ${nextDueTurn} (in ${nextDueTurn - currentTurn} turns).`}
+      {" "}The next turn is chosen at random in this range. When this card is in the scene, its turn is skipped but counted, unless the card is pinned.
+    </p>
+  </>;
 }

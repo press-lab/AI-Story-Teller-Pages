@@ -33,7 +33,8 @@ export function eligibleAutonomousSubjects(adventure: Adventure): StoryCard[] {
 }
 
 export function autonomousSubjectSnapshot(card: StoryCard): string {
-  const { memoryUpdateHistory: _history, ...subject } = card;
+  // A frequency edit changes the schedule, not the subject.
+  const { memoryUpdateHistory: _history, autonomousFrequency: _frequency, ...subject } = card;
   return snapshotFingerprint(JSON.stringify(subject));
 }
 
@@ -41,7 +42,7 @@ export function sameAutonomousSubjects(a: AutonomousLoreProvenance, b: Autonomou
   return a.subjectCardIds.length === b.subjectCardIds.length && a.subjectCardIds.every(id => b.subjectCardIds.includes(id));
 }
 
-export function autonomousReferences(adventure: Adventure, sourceId: string) {
+export function autonomousReferences(adventure: Adventure, sourceId: string, onlyIds?: readonly string[]) {
   const positions = new Map(adventure.messages.map((message, index) => [message.id, index]));
   const sourcePosition = positions.get(sourceId) ?? -1;
   const position = (p: AutonomousLoreProvenance) => positions.get(p.generationSourceId) ?? -1;
@@ -49,7 +50,7 @@ export function autonomousReferences(adventure: Adventure, sourceId: string) {
     entries.filter(entry => position(entry.provenance) <= sourcePosition)
       .sort((a, b) => position(b.provenance) - position(a.provenance) || b.createdAt.localeCompare(a.createdAt))
       .slice(0, 5);
-  return eligibleAutonomousSubjects(adventure).map((card, index) => {
+  return eligibleAutonomousSubjects(adventure).filter(card => !onlyIds || onlyIds.includes(card.id)).map((card, index) => {
     const authorization = { alias: "A" + (index + 1), cardId: card.id, snapshot: autonomousSubjectSnapshot(card) };
     const belongs = (value: unknown): value is AutonomousLoreProvenance =>
       isAutonomousLore(value) && value.subjectCardIds.includes(card.id);

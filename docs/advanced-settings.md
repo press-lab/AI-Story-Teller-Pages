@@ -26,9 +26,15 @@ Hard ceiling on total tokens sent per turn. Set it ~1–2k below your model's ac
 
 How many recent chat turns to keep verbatim in the context. Beyond this cap, older turns are not sent verbatim; preserve important facts through Story Cards, Brains, Plot Essentials, or Active Pressure instead. 40 is the balanced default; if your turns are long, 20–25 avoids crowding out story cards and components.
 
+### Protected Recent Messages
+
+The newest N entries are never dropped for budget. The minimum is 1, so the player's newest action is always sent, even when Max Recent Messages is 0. Protected and older entries share one newest-first list: Protected 12 with Max 50 sends the newest 12, never cut, plus up to 38 older entries that fill leftover space. No entry is sent twice. When Protected is larger than Max, Protected wins. The Trigger Recent Message Window only scans for triggers; it sends nothing by itself.
+
 ### Memory Priority Mode
 
 Controls the *order* things get dropped when the context is over budget.
+
+Every mode drops older unprotected messages first. Autonomous references come next: one-layer story cards, then autonomous subjects. Then the mode applies.
 
 **`userLocked` (default):** Drops oldest messages first, then drops lowest-priority unpinned story cards, then lowest-priority unpinned items overall. Your manually set priorities are fully respected.
 

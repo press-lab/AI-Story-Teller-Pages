@@ -18,6 +18,7 @@ import type {
 import type { GlobalAdventureSettings, ProviderPreset, RuntimeProviderSettings, UiPreferences } from "./pageTypes";
 import { defaultUiPreferences } from "./pageTypes";
 import { CheckboxField, Field, JsonTextarea, NumberInput } from "./shared";
+import { protectedRecentCount, recentEntriesSummary } from "../contextBuilder/contextBuilder";
 import {
   lightTokenBudgetPreset,
   defaultTokenBudgetSettings,
@@ -455,6 +456,13 @@ export function SettingsPage({
                   onChange={(value) => updateBudget({ maxRecentMessages: value })}
                 />
               </Field>
+              <Field label="Protected Recent Messages">
+                <NumberInput
+                  min={1}
+                  value={protectedRecentCount(activeSettings.tokenBudgetSettings)}
+                  onChange={(value) => updateBudget({ protectedRecentMessages: Math.max(1, value) })}
+                />
+              </Field>
               <Field label="Memory Priority Mode">
                 <select
                   value={activeSettings.tokenBudgetSettings.memoryPriorityMode}
@@ -487,7 +495,7 @@ export function SettingsPage({
                 />
               </div>
               <div>
-                <p className="muted">Recent entries fill the remaining Max Context Tokens budget, up to Max Recent Messages. The newest entry stays protected. Local model capacity can impose a lower limit.</p>
+                <p className="muted">{recentEntriesSummary(activeSettings.tokenBudgetSettings)} Local model capacity can impose a lower limit.</p>
                 <Field label="Section Budgets JSON">
                   <JsonTextarea
                     value={Object.fromEntries(Object.entries(activeSettings.tokenBudgetSettings.sectionBudgets).filter(([key]) => key !== "recentMessages"))}

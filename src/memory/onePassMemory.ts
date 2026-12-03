@@ -6,6 +6,9 @@ import type { Adventure, AdventureAction, BrainEntry, ContextBuildResult, Memory
 import { createId, nowIso } from "../utils/id";
 
 export const ONE_PASS_MEMORY_ID = "one-pass-memory";
+/** Inline reference ID prefixes. Budget cuts one-layer story cards before subjects. */
+export const AUTONOMOUS_SUBJECT_REF = "autonomous-subject:";
+export const AUTONOMOUS_ONE_LAYER_REF = "autonomous-one-layer:";
 export const MEMORY_OUTPUT_RESERVE = 1400;
 
 export interface SplitMemoryNotes {

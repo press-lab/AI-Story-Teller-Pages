@@ -5,6 +5,8 @@ import type { Adventure, BrainEntry, ChatMessage, ProviderConfig, SinglePassMemo
 import { assessmentInputs, assessmentSourceState, memoryDecisionState } from "./memoryAssessment";
 import { buildMemoryAssessmentConditions } from "../triggers/semanticEngine";
 import { autonomousCharacterReferences, autonomousReferences, isAutonomousLore } from "./autonomousLore";
+import { autonomousOneLayerCards } from "./autonomousSchedule";
+import { AUTONOMOUS_ONE_LAYER_REF, AUTONOMOUS_SUBJECT_REF } from "./onePassMemory";
 import { memoryEvidenceWindow, storyMemoryMessages } from "./memoryEvidenceWindow";
 import { memoryBatchProvider, sendMemoryCompletion } from "../providers/memoryCompletion";
 import { generatedStoryCardTriggers } from "./resolveMemoryTarget";
@@ -77,8 +79,16 @@ export interface PreparedSinglePassMemoryBatch {
     brains: Record<string, { id: string; reference: number; type: "brain" }>;
     plot: Record<string, { id: string; reference: number; type: string }> }>;
   payload: { references: unknown[]; sources: Array<{ plot: number[]; arcPlan?: number; [key: string]: unknown }> };
+  /** Next due turns for subjects sent or counted this turn. Applied only after the turn succeeds. */
+  autonomousSchedule?: { storyCardId: string; nextDueTurn: number }[];
 }
-export async function prepareSinglePassMemoryBatch(a: Adventure, ids: readonly string[], options?: { allowAutonomousDevelopment?: boolean; autonomousSourceId?: string }): Promise<PreparedSinglePassMemoryBatch> {
+export async function prepareSinglePassMemoryBatch(a: Adventure, ids: readonly string[], options?: {
+  allowAutonomousDevelopment?: boolean; autonomousSourceId?: string;
+  /** Limits autonomous subjects to these due IDs. Missing means every eligible subject. */
+  autonomousSubjectIds?: readonly string[];
+  /** Story cards in this turn's narration context. Their one-layer story cards are left out and named unavailable. */
+  autonomousOnScreen?: ReadonlySet<string>;
+}): Promise<PreparedSinglePassMemoryBatch> {
   if (ids.length < 1 || ids.length > 3 || new Set(ids).size !== ids.length) throw new Error("Select one to three unique narrator sources.");
   const selected = ids.map(id => a.messages.find(m => m.id === id));
   if (selected.some(m => !m || m.role !== "assistant" || m.inputMode === "comms" || m.memoryEvaluation?.pipeline !== "singlePass"
@@ -131,7 +141,10 @@ export async function prepareSinglePassMemoryBatch(a: Adventure, ids: readonly s
     if (arc) plot.push({ id: arc.state.id, type: arc.state.type, content: arc.state.content,
       autoUpdate: true, protected: arc.state.protected });
 
-    const autonomous = source.id === autonomousSource ? autonomousReferences(a, source.id) : [];
+    const autonomous = source.id === autonomousSource
+      ? autonomousReferences(a, source.id, options?.autonomousSubjectIds).map(({ authorization, reference }) => ({ authorization,
+        reference: { ...reference, ...autonomousOneLayerCards(a, a.storyCards.find(card => card.id === reference.id)!, options?.autonomousOnScreen ?? new Set()) } }))
+      : [];
     const autonomousSubjects = autonomous.length ? Object.fromEntries(autonomous.map(({ authorization, reference }) =>
       [authorization.alias, { id: authorization.cardId, reference: pool(reference) }])) : undefined;
 
@@ -312,6 +325,8 @@ Compare proposed developments with the subject’s approved autonomous history. 
 
 Pending, rejected, and ignored suggestions are not world history. Do not build subsequent events on them.
 
+Background story cards give context only and are not authorized subjects. A character listed as unavailable is in the current scene with the player and cannot take part in, witness, or act in an off-screen event.
+
 Use one concise standalone Lore operation per meaningful new event. Use no more than one operation per autonomous subject in the current evaluation. A single event may involve multiple authorized subjects.
 
 An autonomous development is a new Lore event. It can carry private thoughts in an optional fourth field on the same operation.
@@ -378,7 +393,11 @@ export function buildInlineMemoryInstruction(a: Adventure, batch: PreparedSingle
   const components = Object.values(manifest.plot).map(({ id, type }) => type + ": " + (a.components.find(c => c.id === id)?.title ?? ""));
   const lore = Object.entries(manifest.lore ?? {}).filter(([, card]) => relevantCardIds.has(card.id)).slice(0, 12)
     .map(([alias, card]) => alias + ": " + names.get(card.id));
-  const subjects = Object.entries(manifest.autonomousSubjects ?? {}).map(([alias, card]) => alias + ": " + names.get(card.id));
+  const subjects = Object.entries(manifest.autonomousSubjects ?? {}).map(([alias, card]) => {
+    const unavailable = (batch.payload.references[card.reference] as { unavailable?: string[] }).unavailable ?? [];
+    return alias + ": " + names.get(card.id) + (unavailable.length
+      ? " (unavailable, in the current scene with the player: " + unavailable.join(", ") + ")" : "");
+  });
   const participants = Object.entries(manifest.autonomousCharacters ?? {}).filter(([, card]) =>
     relevantCardIds.has(card.id) || mentioned(names.get(card.id) ?? "")).map(([alias, card]) => alias + ": " + names.get(card.id));
   // Preserve the established category policy while sharing the already-budgeted
@@ -409,12 +428,16 @@ export function inlineMemoryReferences(a: Adventure, batch: PreparedSinglePassMe
     const reference = batch.payload.references[entry.reference] as {
       title: string; content: string; approvedDevelopments?: { title: string; content: string }[];
       consideredDevelopmentsNotCanon?: { title: string; content: string }[];
+      oneLayerCards?: { id: string; title: string; content: string }[];
     };
     const recent = (events: { title: string; content: string }[] = []) =>
       events.slice(0, 2).map(event => event.title + " — " + event.content.slice(0, 240)).join("\n");
-    references.push({ id: entry.id, title: "Autonomous subject " + alias + ": " + reference.title,
-      content: reference.content.slice(0, 400) + "\nEstablished recent developments:\n" + recent(reference.approvedDevelopments)
+    // The full subject card. Only the recent event lists keep their trims.
+    references.push({ id: AUTONOMOUS_SUBJECT_REF + entry.id, title: "Autonomous subject " + alias + ": " + reference.title,
+      content: reference.content + "\nEstablished recent developments:\n" + recent(reference.approvedDevelopments)
         + "\nConsidered suggestions (not canon):\n" + recent(reference.consideredDevelopmentsNotCanon) });
+    for (const card of reference.oneLayerCards ?? []) references.push({ id: AUTONOMOUS_ONE_LAYER_REF + entry.id + ":" + card.id,
+      title: "Background for " + alias + " (context only, not a subject): " + card.title, content: card.content });
   }
   return references;
 }

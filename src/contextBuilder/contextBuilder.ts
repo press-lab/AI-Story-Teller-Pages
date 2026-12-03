@@ -17,13 +17,14 @@ import type {
   ExcludedContextItem,
   MemoryProposal,
   Message,
+  TokenBudgetSettings,
 } from "../types/adventure";
 import { storyCardContextContent } from "../memory/storyCardPolicy";
 import { dedupeThoughtRecord } from "../memory/thoughtDedupe";
 import { approximateTokenCount } from "../tokenizer/approximateTokenCount";
 import { localPromptBudget } from "../providers/providerConfig";
 import { applyResponseLengthHint } from "../providers/narrationConfig";
-import { MEMORY_OUTPUT_RESERVE, ONE_PASS_MEMORY_ID } from "../memory/onePassMemory";
+import { AUTONOMOUS_ONE_LAYER_REF, AUTONOMOUS_SUBJECT_REF, MEMORY_OUTPUT_RESERVE, ONE_PASS_MEMORY_ID } from "../memory/onePassMemory";
 
 const INLINE_REMINDER_ID = ONE_PASS_MEMORY_ID + ":reminder";
 import type { ProviderConfig } from "../types/adventure";
@@ -162,8 +163,21 @@ function isForced(adventure: Adventure, sourceType: ContextItem["sourceType"], i
   );
 }
 
+/** The newest N entries are never dropped for budget. At least the player's newest action. */
+export function protectedRecentCount(settings: Pick<TokenBudgetSettings, "protectedRecentMessages">): number {
+  return Math.max(1, Math.floor(Number(settings.protectedRecentMessages) || 1));
+}
+
+/** Plain explanation of how protected and older entries share one list. */
+export function recentEntriesSummary(settings: Pick<TokenBudgetSettings, "maxRecentMessages" | "protectedRecentMessages">): string {
+  const protectedCount = protectedRecentCount(settings);
+  const total = Math.max(settings.maxRecentMessages, protectedCount);
+  return `Sends the newest ${protectedCount} ${protectedCount === 1 ? "entry" : "entries"}, never cut for budget, plus up to ${total - protectedCount} older ${total - protectedCount === 1 ? "entry" : "entries"} that fill leftover Max Context Tokens space (${total} total). No entry is sent twice.`;
+}
+
 function selectedRecentMessages(adventure: Adventure, seedMessage?: Message): Message[] {
-  const countCap = adventure.tokenBudgetSettings.maxRecentMessages;
+  // One newest-first list. Protected entries are its newest part, so nothing is sent twice.
+  const countCap = Math.max(adventure.tokenBudgetSettings.maxRecentMessages, protectedRecentCount(adventure.tokenBudgetSettings));
   const messages = adventure.messages;
   const result: Message[] = [];
   // Select newest-first up to the count ceiling; the overall budget trims older entries.
@@ -645,8 +659,9 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
   const inlineSource = options.inlineMemorySource;
   if (inlineSource && !recentMessages.some(message => message.id === inlineSource.id)) recentMessages.push(inlineSource);
 
-  // Keep the newest message and the establishing source for inline memory.
-  // Opening scene is treated as ordinary oldest assistant output and can be dropped under budget pressure.
+  // Keep the protected newest entries and the establishing source for inline memory.
+  // Opening scene is treated as ordinary oldest assistant output; it is droppable unless it falls within the protected count.
+  const protectedCount = protectedRecentCount(adventure.tokenBudgetSettings);
   const recentMessageItems = recentMessages.map((message, index) =>
     item(
       message.id,
@@ -654,7 +669,7 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
       message.id === "opening-scene" ? "Opening Scene" : `${message.role} message ${index + 1}`,
       message.content,
       recentMessages.length - index,
-      index === 0 || message.id === inlineSource?.id,
+      index < protectedCount || message.id === inlineSource?.id,
       false,
       true,
       "always",
@@ -664,7 +679,7 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
   recentMessageItems.forEach((entry, index) =>
     pushIncluded(
       entry,
-      `Recent message included newest-first; recencyPriority=${recentMessages.length - index}${index === 0 ? "; protected=newest" : ""}.`,
+      `Recent message included newest-first; recencyPriority=${recentMessages.length - index}${index === 0 ? "; protected=newest" : index < protectedCount ? "; protected=recent" : ""}.`,
     ),
   );
 
@@ -772,8 +787,17 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
     return applyUserLockedBudget();
   };
 
+  // Autonomous material yields right after older history: one-layer story cards, then subjects.
+  const dropAutonomousReference = (): boolean => {
+    const items = [...(sections.find(entry => entry.id === "system")?.items ?? [])].reverse();
+    const target = items.find(entry => entry.id.startsWith(ONE_PASS_MEMORY_ID + ":" + AUTONOMOUS_ONE_LAYER_REF))
+      ?? items.find(entry => entry.id.startsWith(ONE_PASS_MEMORY_ID + ":" + AUTONOMOUS_SUBJECT_REF));
+    return target ? dropItem("system", target, "Autonomous reference yielded after older history.") : false;
+  };
+
   while (totalTokens(sections) > budget) {
     if (dropOldestRecent()) continue;
+    if (dropAutonomousReference()) continue;
     const changed =
       budgetSettings.memoryPriorityMode === "systemSuggested"
         ? applySystemSuggestedBudget()

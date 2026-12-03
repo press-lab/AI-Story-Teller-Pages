@@ -13,6 +13,7 @@ import { isLoreProposal } from "../memory/validateLoreChronology";
 import { MEMORY_DEBUG_LOGGING } from "../config/debugLogging";
 import { compactCompletedEvaluationWithoutDebug, pruneDebugHistory, compactHistoricalEvaluation, compactHistoricalProposal, eligibleHistory } from "../memory/memoryHistory";
 import { applyAIMemoryUpdate } from "../memory/applyAIMemoryUpdate";
+import { normalizeAutonomousFrequency } from "../memory/autonomousSchedule";
 import { autonomousEventFingerprint, autonomousProposalError, autonomousThoughtApprovalError, autonomousThoughtKey,
   autonomousThoughtPatch, resolveAutonomousThoughtBrain, validAutonomousThoughtDraft } from "../memory/autonomousLore";
 import { singlePassReferenceState } from "../memory/singlePassMemory";
@@ -1617,6 +1618,11 @@ function reduceAdventure(state: Adventure, action: AdventureAction): Adventure {
         return touchAdventure(state, { storyCards: updateById(state.storyCards, action.storyCardId,
           card => touch({ ...card, autonomousDevelopment: action.patch.autonomousDevelopment === true })) });
       }
+      if (Object.keys(action.patch).length === 1 && Object.hasOwn(action.patch, "autonomousFrequency")) {
+        if (previous.type === "lore") return state;
+        return touchAdventure(state, { storyCards: updateById(state.storyCards, action.storyCardId,
+          card => touch({ ...card, autonomousFrequency: normalizeAutonomousFrequency(action.patch.autonomousFrequency) })) });
+      }
       const patched = mergePatch<StoryCard>(previous, action.patch);
       if (patched.type === "lore" && previous.lore?.autonomous) {
         patched.lore = { ...(patched.lore ?? previous.lore), autonomous: previous.lore.autonomous };
@@ -2260,6 +2266,10 @@ function reduceAdventure(state: Adventure, action: AdventureAction): Adventure {
       return touchAdventure(state, { activeState: { ...state.activeState,
         inlineMemoryStats: { ...stats, [action.outcome]: stats[action.outcome] + 1 } } });
     }
+    case "SCHEDULE_AUTONOMOUS_SUBJECTS":
+      return touchAdventure(state, { activeState: { ...state.activeState,
+        autonomousNextDueTurn: { ...state.activeState.autonomousNextDueTurn,
+          ...Object.fromEntries(action.entries.map(entry => [entry.storyCardId, Math.max(0, Math.floor(entry.nextDueTurn))])) } } });
     case "ADVANCE_MEMORY_RECOVERY_TURN":
       return touchAdventure(state, { activeState: { ...state.activeState,
         memoryRecoveryStoryTurn: (state.activeState.memoryRecoveryStoryTurn ?? 0) + 1 } });

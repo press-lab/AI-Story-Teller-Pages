@@ -398,6 +398,8 @@ export interface EventMemory {
 export interface StoryCard {
   /** Author permission to generate independent off-screen developments involving this subject. */
   autonomousDevelopment?: boolean;
+  /** Consider this subject every minTurns to maxTurns story turns, chosen at random. Missing means every turn. */
+  autonomousFrequency?: { minTurns: number; maxTurns: number };
   id: string;
   title: string;
   keys: string[];
@@ -537,6 +539,8 @@ export interface TokenBudgetSettings {
   allowSystemToPrioritizeMemory: boolean;
   allowSystemToDropUnpinnedTriggeredCards: boolean;
   recentMessageWindow: number;
+  /** The newest N entries are never dropped for budget. Minimum 1, the player's newest action. */
+  protectedRecentMessages?: number;
   sectionBudgets: Partial<Record<ContextSectionKind, number>>;
 }
 
@@ -991,6 +995,8 @@ export interface ActiveState {
   lastMemoryRecoveryAttemptKind?: "fresh" | "retry";
   /** Successful story turns only: OOC messages and regeneration do not advance recovery. */
   memoryRecoveryStoryTurn?: number;
+  /** Story turn at which each autonomous subject is next due. Missing means due now. */
+  autonomousNextDueTurn?: Record<string, number>;
   /** Inline note outcomes, shown in Memory Suggestions → Decisions. */
   inlineMemoryStats?: InlineMemoryStats;
   apiCalls?: ApiCallRecord[];
@@ -1267,6 +1273,7 @@ export type AdventureAction =
   | { type: "SET_RESPONSE_LENGTH_HINT"; hint: number }
   | { type: "RECORD_API_CALL"; record: ApiCallRecord }
   | { type: "ADVANCE_MEMORY_RECOVERY_TURN" }
+  | { type: "SCHEDULE_AUTONOMOUS_SUBJECTS"; entries: { storyCardId: string; nextDueTurn: number }[] }
   | { type: "MARK_MEMORY_SOURCE_QUIET"; sourceId: string; reason: "no_notes" | "unreadable_notes" }
   | { type: "RESOLVE_QUIET_MEMORY_SOURCES"; beforeSourceId: string }
   | { type: "COUNT_INLINE_MEMORY_OUTCOME"; outcome: keyof InlineMemoryStats }

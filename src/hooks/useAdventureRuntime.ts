@@ -6,6 +6,7 @@ export { applyResponseLengthHint } from "../providers/narrationConfig";
 import { paintNarrationLoading } from "./paintNarrationLoading";
 import { FALLBACK_OPERATION_LIMIT, prepareSinglePassMemoryBatch, runSinglePassMemoryBatch } from "../memory/singlePassMemory";
 import { validateSinglePassSource } from "../memory/singlePassMemoryValidation";
+import { autonomousScheduleEntries, narrationStoryCardIds, planAutonomousTurn } from "../memory/autonomousSchedule";
 import { guardMemoryRequests } from "../providers/memoryCompletion";
 import { flushSync } from "react-dom";
 import { placementFingerprint } from "../memory/storyCardPlacement";
@@ -391,8 +392,13 @@ export function useAdventureRuntime(
             initial = cleared;
           }
         }
-        // A catch-up may develop autonomous subjects for the newest quiet scene only.
-        batch = await prepareSinglePassMemoryBatch(initial, ids, { allowAutonomousDevelopment: fallback, autonomousSourceId: fallback ? ids.at(-1) : undefined });
+        // A catch-up may develop autonomous subjects for the newest quiet scene only,
+        // using the same schedule and in-scene rules as Play.
+        const scheduleTurn = initial.activeState.memoryRecoveryStoryTurn ?? 0;
+        const onScreen = fallback ? narrationStoryCardIds(buildContext(initial)) : new Set<string>();
+        const autonomousPlan = fallback ? planAutonomousTurn(initial, scheduleTurn, onScreen) : undefined;
+        batch = await prepareSinglePassMemoryBatch(initial, ids, { allowAutonomousDevelopment: fallback, autonomousSourceId: fallback ? ids.at(-1) : undefined,
+          autonomousSubjectIds: autonomousPlan?.send, autonomousOnScreen: onScreen });
         if (!currentJob()) return;
         const claimed = await persistActions([{ type: "CLAIM_SINGLE_PASS_MEMORY_BATCH", checkpoints: batch.checkpoints, manual: !fallback },
           ...(fallback ? [{ type: "COUNT_INLINE_MEMORY_OUTCOME" as const, outcome: "fallbacks" as const }] : [])]);
@@ -406,7 +412,9 @@ export function useAdventureRuntime(
         stage = "commit_or_persistence";
         await persistActions([{ type: "COMMIT_SINGLE_PASS_MEMORY_BATCH", batchId: batch.batchId,
           sources: result.sources.map(result => ({ result, checkpoint: batch!.checkpoints.find(c => c.sourceId === result.sourceId)!.checkpoint })) },
-          ...(result.usage ? [{ type: "ACCUMULATE_BACKGROUND_TOKENS" as const, promptTokens: result.usage.promptTokens, completionTokens: result.usage.completionTokens }] : [])]);
+          ...(result.usage ? [{ type: "ACCUMULATE_BACKGROUND_TOKENS" as const, promptTokens: result.usage.promptTokens, completionTokens: result.usage.completionTokens }] : []),
+          ...(autonomousPlan && (autonomousPlan.send.length || autonomousPlan.countedOnScreen.length) ? [{ type: "SCHEDULE_AUTONOMOUS_SUBJECTS" as const,
+            entries: autonomousScheduleEntries(initial, [...autonomousPlan.send, ...autonomousPlan.countedOnScreen], scheduleTurn, Math.random) }] : [])]);
         const failed = ids.filter(id => adventureRef.current?.messages.find(m => m.id === id)?.memoryEvaluation?.status !== "complete");
         setMemoryWork(failed.length ? { adventureId: initial.id, status: "failed", sourceIds: failed, remaining: failed.length,
           error: "Single-pass extraction failed for some sources. Saved findings remain available. Retry explicitly to make another paid request." } : undefined);

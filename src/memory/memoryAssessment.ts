@@ -127,7 +127,7 @@ export function memoryDecisionState(adventure: Adventure, sourceId: string): str
   const { autonomousLoreStoryCard: _autonomousApproval, ...ordinaryApproval } = a.memoryAutoApprove;
   return JSON.stringify({ version: 1, evidence, pendingBrainDeltas: a.activeState.pendingBrainDeltas ?? [],
     canon: memoryCanonMessages(a, excerpt, "Assess memory", true),
-    cards: cards.map(({ autonomousDevelopment: _authorization, ...card }) => meaningful({ ...card, lastAutoUpdateTurn: undefined })),
+    cards: cards.map(({ autonomousDevelopment: _authorization, autonomousFrequency: _frequency, ...card }) => meaningful({ ...card, lastAutoUpdateTurn: undefined })),
     brains: a.brains.filter(b => b.active && (a.activeState.pendingBrainDeltas?.some(d => d.brainId === b.id) || matchPatterns(excerpt, [b.characterName, ...b.triggers].filter(Boolean), "phrase").matched)).map(meaningful),
     plot: a.components.filter(c => c.active && ["plotEssentials"].includes(c.type)).map(meaningful),
     coverage: relevantProposalCoverage(a, excerpt, cards.map(c => c.id), evidence.map(m => m.id)),
