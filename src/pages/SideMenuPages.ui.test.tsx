@@ -244,6 +244,27 @@ describe("side menu page smoke coverage", () => {
     expect(screen.getByText("1 shown")).toBeInTheDocument();
   });
 
+  it("filters Story Cards to active autonomous subjects", async () => {
+    const user = userEvent.setup();
+    const adventure: Adventure = {
+      ...seedAdventure(),
+      storyCards: [
+        makeStoryCard({ title: "Active Subject", content: "Develops off-screen.", autonomousDevelopment: true }),
+        makeStoryCard({ title: "Dormant Subject", content: "Switched off.", autonomousDevelopment: true, active: false }),
+        makeStoryCard({ title: "Ordinary Card", content: "No autonomous development." }),
+      ],
+    };
+
+    render(<StoryCardsPage adventure={adventure} dispatch={() => undefined} />);
+    const flagFilter = screen.getByRole("group", { name: "Card flag filter" });
+
+    await user.click(within(flagFilter).getByRole("button", { name: "Autonomous" }));
+    const visibleCards = document.querySelectorAll(".story-card-editor-item");
+    expect(visibleCards).toHaveLength(1);
+    expect(visibleCards[0]).toHaveTextContent("Active Subject");
+    expect(screen.getByText("1 shown")).toBeInTheDocument();
+  });
+
   it("shows token estimates on plot, card, and brain summaries", () => {
     const adventure: Adventure = {
       ...seedAdventure(),

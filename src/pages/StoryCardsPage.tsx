@@ -1,4 +1,4 @@
-import { autonomousSubjectNames, isAutonomousLore } from "../memory/autonomousLore";
+import { autonomousSubjectNames, isAutonomousLore, isEligibleAutonomousSubject } from "../memory/autonomousLore";
 import { RelationshipParticipants } from "./RelationshipParticipants";
 import { linkedRelationships, relationshipCardError, relationshipMatches, relationshipTitle, relationshipWriteError, validateRelationshipIds } from "../memory/relationshipCards";
 import { StoryCardTriggerCleanup } from "./StoryCardTriggerCleanup";
@@ -29,7 +29,7 @@ const TYPE_LABELS: Record<StoryCardType, string> = {
 
 type SortMode = "alpha" | "recent";
 type CardStatusFilter = "all" | "active" | "inactive";
-type CardFlagFilter = "all" | "flagged" | "pinned" | "protected";
+type CardFlagFilter = "all" | "flagged" | "pinned" | "protected" | "autonomous";
 
 function CardSummary({ card, query, participantNames }: { card: StoryCard; query: string; participantNames?: string }) {
   const contextContent = storyCardContextContent(card);
@@ -317,7 +317,8 @@ export function StoryCardsPage({
       flagFilter === "all" ||
       (flagFilter === "flagged" && (card.pinned || card.protected)) ||
       (flagFilter === "pinned" && card.pinned) ||
-      (flagFilter === "protected" && card.protected);
+      (flagFilter === "protected" && card.protected) ||
+      (flagFilter === "autonomous" && isEligibleAutonomousSubject(card));
     const typeMatches = typeFilter === "all" || card.type === typeFilter;
     return typeMatches && statusMatches && flagMatches;
   }
@@ -428,6 +429,14 @@ export function StoryCardsPage({
               onClick={() => setFlagFilter("protected")}
             >
               Protected
+            </button>
+            <button
+              type="button"
+              className={flagFilter === "autonomous" ? "active" : ""}
+              aria-pressed={flagFilter === "autonomous"}
+              onClick={() => setFlagFilter("autonomous")}
+            >
+              Autonomous
             </button>
           </div>
         </div>
