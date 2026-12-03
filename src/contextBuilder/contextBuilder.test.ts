@@ -140,6 +140,11 @@ describe("buildContext", () => {
     expect(defaultNarrationRulesContent).not.toContain("the player decides what happens next");
   });
 
+  it("defaults new adventures to always-second-person narration", () => {
+    expect(defaultNarrationRulesContent).toContain("Always narrate in second person");
+    expect(defaultNarrationRulesContent).not.toContain("first person, second person, or third person");
+  });
+
   it("assembles sections in the required deterministic order (A–M)", () => {
     const result = buildContext(adventureForContext(), { currentInput: "lantern" });
     // Continuity Challenge (M) sits between Next Output Bias and Recent Messages when active
