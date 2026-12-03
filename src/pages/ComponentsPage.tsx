@@ -276,14 +276,7 @@ export function ComponentsPage({ adventure, dispatch, loading, onAuditComponents
                   </button>
                   <label className="turn-window-field">
                     <span>Review last</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={500}
-                      value={componentAuditTurns}
-                      onChange={(event) => setComponentAuditTurns(Math.max(1, Number(event.target.value)))}
-                      className="audit-turns-input"
-                    />
+                    <NumberInput min={1} max={500} value={componentAuditTurns} onChange={(turns) => setComponentAuditTurns(Math.max(1, turns))} className="audit-turns-input" />
                     <span>turns</span>
                   </label>
                   <CheckboxField

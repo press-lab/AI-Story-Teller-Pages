@@ -18,7 +18,7 @@ import { resolveMemoryTarget } from "../memory/resolveMemoryTarget";
 import type { MemoryAutoApproveSettings, MemoryProposal, MemoryProposalType, MemoryReconcileRequest, StoryCardType } from "../types/adventure";
 import { createId, nowIso } from "../utils/id";
 import type { AdventurePageProps, MemoryWorkStatus } from "./pageTypes";
-import { CheckboxField, Field, JsonTextarea, NumberInput, commaList, fromCommaList } from "./shared";
+import { CheckboxField, Field, CommaListInput, JsonTextarea, NumberInput } from "./shared";
 
 const proposalTypes: MemoryProposalType[] = [
   "componentDraft",
@@ -242,8 +242,8 @@ function MemorySuggestionsPage({ adventure, dispatch, onCreateDraft, providerCon
           <option value="full">Full adventure</option><option value="range">Entry range</option>
         </select></label>
         {eventScope === "range" && <div>
-          <label>First entry <input type="number" min={1} max={adventure.messages.length} value={eventStart} disabled={Boolean(eventScan)} onChange={e => setEventStart(e.target.valueAsNumber)} /></label>
-          <label>Last entry <input type="number" min={eventStart} max={adventure.messages.length} value={eventEnd} disabled={Boolean(eventScan)} onChange={e => setEventEnd(e.target.valueAsNumber)} /></label>
+          <label>First entry <NumberInput min={1} max={adventure.messages.length} value={eventStart} disabled={Boolean(eventScan)} onChange={setEventStart} /></label>
+          <label>Last entry <NumberInput min={eventStart} max={adventure.messages.length} value={eventEnd} disabled={Boolean(eventScan)} onChange={setEventEnd} /></label>
           <p className="muted">Inclusive Chronicle entry numbers, from 1 to {adventure.messages.length}.</p>
           {invalidEventRange && <p role="alert">Enter a valid first and last entry.</p>}
         </div>}
@@ -619,10 +619,10 @@ function ProposalCard({ adventure, proposal, dispatch, onUpdate, onRegenerate }:
             </>
           )}
           <Field label="Triggers">
-            <input
-              value={relationship ? "" : commaList(proposal.suggestedTriggers)}
+            <CommaListInput
+              values={relationship ? [] : proposal.suggestedTriggers}
               readOnly={relationship}
-              onChange={(event) => onUpdate(proposal, { suggestedTriggers: fromCommaList(event.target.value) })}
+              onChange={(suggestedTriggers) => onUpdate(proposal, { suggestedTriggers })}
             />
           </Field>
           <Field label="Confidence">

@@ -12,7 +12,7 @@ import { storyCardContextContent } from "../memory/storyCardPolicy";
 import { makeStoryCard } from "../state/defaults";
 import { approximateTokenCount } from "../tokenizer/approximateTokenCount";
 import type { AdventurePageProps } from "./pageTypes";
-import { CheckboxField, Field, Highlight, MemoryUpdateHistory, NumberInput, TokenCountBadge, UpdatedAtBadge, commaList, contentSnippet, formatCompactTimestamp, fromCommaList } from "./shared";
+import { CheckboxField, Field, Highlight, CommaListInput, MemoryUpdateHistory, NumberInput, TokenCountBadge, UpdatedAtBadge, contentSnippet, formatCompactTimestamp } from "./shared";
 
 const TYPE_ORDER: StoryCardType[] = [...PRIMARY_STORY_CARD_TYPES];
 const matchTypes: TriggerMatchType[] = ["keyword", "phrase", "regex"];
@@ -503,14 +503,7 @@ export function StoryCardsPage({
                   </button>
                   <label className="turn-window-field">
                     <span>Review last</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={500}
-                      value={auditTurns}
-                      onChange={(e) => setAuditTurns(Math.max(1, Number(e.target.value)))}
-                      className="audit-turns-input"
-                    />
+                    <NumberInput min={1} max={500} value={auditTurns} onChange={(turns) => setAuditTurns(Math.max(1, turns))} className="audit-turns-input" />
                     <span>turns</span>
                   </label>
                   <CheckboxField
@@ -706,11 +699,11 @@ export function StoryCardsPage({
                       <button type="button" onClick={() => setLinkEditor({ cardId: card.id,
                         ids: Array.isArray(card.relationship?.characterIds) ? [...new Set(card.relationship.characterIds.filter(id => adventure.storyCards.some(candidate => candidate.id === id && candidate.type === "character")))] : [] })}>Edit linked characters</button>
                     </div> : <Field label="Trigger Keys">
-                      <input
-                        value={commaList(card.keys)}
+                      <CommaListInput
+                        values={card.keys}
                         title="Comma-separated; leave blank to use title only."
                         placeholder="Blazer, Blonde Blazer"
-                        onChange={(event) => dispatch({ type: "UPDATE_STORY_CARD", storyCardId: card.id, patch: { keys: fromCommaList(event.target.value) } })}
+                        onChange={(keys) => dispatch({ type: "UPDATE_STORY_CARD", storyCardId: card.id, patch: { keys } })}
                       />
                     </Field>}
                     <Field label="Type">
@@ -852,25 +845,25 @@ export function StoryCardsPage({
                       <fieldset>
                         <legend>Lore recall and evidence</legend>
                         <Field label="Participants">
-                          <input
-                            value={commaList(card.eventMemory?.participants ?? [])}
-                            onChange={event => dispatch({
+                          <CommaListInput
+                            values={card.eventMemory?.participants ?? []}
+                            onChange={participants => dispatch({
                               type: "UPDATE_STORY_CARD", storyCardId: card.id,
                               patch: { eventMemory: {
                                 sourceMessageIds: [], recallCues: [], kind: "sharedExperience",
-                                ...card.eventMemory, participants: fromCommaList(event.target.value),
+                                ...card.eventMemory, participants,
                               } },
                             })}
                           />
                         </Field>
                         <Field label="Recall cues">
-                          <input
-                            value={commaList(card.eventMemory?.recallCues ?? card.keys)}
-                            onChange={event => dispatch({
+                          <CommaListInput
+                            values={card.eventMemory?.recallCues ?? card.keys}
+                            onChange={recallCues => dispatch({
                               type: "UPDATE_STORY_CARD", storyCardId: card.id,
                               patch: { eventMemory: {
                                 sourceMessageIds: [], participants: [], kind: "sharedExperience",
-                                ...card.eventMemory, recallCues: fromCommaList(event.target.value),
+                                ...card.eventMemory, recallCues,
                               } },
                             })}
                           />

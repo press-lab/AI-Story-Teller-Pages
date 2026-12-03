@@ -4,7 +4,7 @@ import { dedupeThoughtRecord } from "../memory/thoughtDedupe";
 import { makeBrain } from "../state/defaults";
 import { approximateTokenCount } from "../tokenizer/approximateTokenCount";
 import type { AdventurePageProps } from "./pageTypes";
-import { CheckboxField, Field, Highlight, NumberInput, TokenCountBadge, UpdatedAtBadge, commaList, fromCommaList } from "./shared";
+import { CheckboxField, Field, Highlight, CommaListInput, NumberInput, TokenCountBadge, UpdatedAtBadge, fromCommaList } from "./shared";
 import { useEffect, useState } from "react";
 import { orderedBrains } from "../state/brainOrder";
 import { suggestionSourceValid } from "../memory/storyCardSuggestions";
@@ -24,38 +24,6 @@ type BrainAuditState = {
   recommendations: BrainAuditRecommendation[];
   errorMessage?: string;
 };
-
-function BrainTriggerInput({
-  triggers,
-  onChange,
-}: {
-  triggers: string[];
-  onChange: (triggers: string[]) => void;
-}) {
-  const [draft, setDraft] = useState(commaList(triggers));
-  const [focused, setFocused] = useState(false);
-
-  useEffect(() => {
-    if (!focused) setDraft(commaList(triggers));
-  }, [focused, triggers]);
-
-  return (
-    <input
-      value={draft}
-      placeholder="Blazer, Blonde Blazer, Mandy"
-      onChange={(event) => {
-        const next = event.target.value;
-        setDraft(next);
-        onChange(fromCommaList(next));
-      }}
-      onFocus={() => setFocused(true)}
-      onBlur={() => {
-        setFocused(false);
-        setDraft(commaList(fromCommaList(draft)));
-      }}
-    />
-  );
-}
 
 function thoughtTurnValue(key: string, value: string): number {
   return Number(value.match(/^(\d+)/)?.[1] ?? key.match(/\d+/)?.[0] ?? 0);
@@ -421,14 +389,7 @@ export function BrainsPage({ adventure, dispatch, loading, onUpdateBrainNow, onA
                 </button>
                 <label className="turn-window-field">
                   <span>Review last</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={500}
-                    value={brainAuditTurns}
-                    onChange={(event) => setBrainAuditTurns(Math.max(1, Number(event.target.value)))}
-                    className="audit-turns-input"
-                  />
+                  <NumberInput min={1} max={500} value={brainAuditTurns} onChange={(turns) => setBrainAuditTurns(Math.max(1, turns))} className="audit-turns-input" />
                   <span>turns / thoughts</span>
                 </label>
                 <CheckboxField
@@ -502,8 +463,9 @@ export function BrainsPage({ adventure, dispatch, loading, onUpdateBrainNow, onA
                 />
               </Field>
               <Field label="Additional Triggers / Aliases">
-                <BrainTriggerInput
-                  triggers={brain.triggers}
+                <CommaListInput
+                  values={brain.triggers}
+                  placeholder="Blazer, Blonde Blazer, Mandy"
                   onChange={(triggers) => dispatch({ type: "UPDATE_BRAIN", brainId: brain.id, patch: { triggers } })}
                 />
               </Field>

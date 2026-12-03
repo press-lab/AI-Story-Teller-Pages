@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { ChangeEvent } from "react";
 import type { MemoryUpdateHistoryEntry, MemoryUpdateSnapshot } from "../types/adventure";
 
@@ -37,31 +38,109 @@ export function CheckboxField({
   );
 }
 
+function formatNumberDraft(value: number): string {
+  return String(Number.isFinite(value) ? value : 0);
+}
+
+/**
+ * Number box that can be blank while you type. The text is kept in a local draft;
+ * the saved number only changes when the draft is a valid number. When you leave
+ * the box, the draft snaps back to the saved value.
+ */
 export function NumberInput({
   value,
   onChange,
   min,
   max,
+  step,
   disabled,
+  className,
 }: {
   value: number;
   onChange: (value: number) => void;
   min?: number;
   max?: number;
+  step?: number | string;
   disabled?: boolean;
+  className?: string;
 }) {
+  const [draft, setDraft] = useState(formatNumberDraft(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(formatNumberDraft(value));
+  }, [focused, value]);
+
   return (
     <input
       type="number"
+      inputMode={step !== undefined && String(step).includes(".") ? "decimal" : undefined}
       min={min}
       max={max}
+      step={step}
       disabled={disabled}
-      value={Number.isFinite(value) ? value : 0}
-      onChange={(event) => onChange(Number(event.target.value))}
+      className={className}
+      value={draft}
+      onChange={(event) => {
+        const raw = event.target.value;
+        setDraft(raw);
+        if (raw.trim() === "") return;
+        const next = Number(raw);
+        if (Number.isFinite(next)) onChange(next);
+      }}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
     />
   );
 }
 
+/**
+ * Comma-separated list box. The text you type is kept as-is while the box has focus,
+ * so a trailing comma or space is not removed. The cleaned-up list is saved on every
+ * change and the text is tidied when you leave the box.
+ */
+export function CommaListInput({
+  values,
+  onChange,
+  placeholder,
+  title,
+  readOnly,
+}: {
+  values: string[];
+  onChange: (values: string[]) => void;
+  placeholder?: string;
+  title?: string;
+  readOnly?: boolean;
+}) {
+  const saved = commaList(values);
+  const [draft, setDraft] = useState(saved);
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(saved);
+  }, [focused, saved]);
+
+  return (
+    <input
+      value={draft}
+      placeholder={placeholder}
+      title={title}
+      readOnly={readOnly}
+      onChange={(event) => {
+        setDraft(event.target.value);
+        onChange(fromCommaList(event.target.value));
+      }}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+    />
+  );
+}
+
+/**
+ * JSON editor. Saves as soon as the text is valid JSON, shows a visible error
+ * message while it is not, and turns off iOS autocorrect/smart quotes, which
+ * replace straight quotes with curly ones and break JSON.
+ */
 export function JsonTextarea<T>({
   value,
   onValidChange,
@@ -71,17 +150,47 @@ export function JsonTextarea<T>({
   onValidChange: (value: T) => void;
   rows?: number;
 }) {
-  function handleBlur(event: ChangeEvent<HTMLTextAreaElement>) {
+  const [draft, setDraft] = useState(() => JSON.stringify(value, null, 2));
+  const [error, setError] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  const saved = JSON.stringify(value, null, 2);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(saved);
+      setError(null);
+    }
+  }, [focused, saved]);
+
+  function handleChange(event: ChangeEvent<HTMLTextAreaElement>) {
+    const text = event.target.value;
+    setDraft(text);
     try {
-      onValidChange(JSON.parse(event.target.value) as T);
-      event.target.setCustomValidity("");
-    } catch (error) {
-      event.target.setCustomValidity(error instanceof Error ? error.message : "Invalid JSON");
-      event.target.reportValidity();
+      const parsed = JSON.parse(text) as T;
+      setError(null);
+      if (JSON.stringify(parsed, null, 2) !== saved) onValidChange(parsed);
+    } catch (parseError) {
+      const message = parseError instanceof Error ? parseError.message : "Invalid JSON";
+      setError(/[“”‘’]/.test(text) ? `${message} (curly quotes found: JSON needs straight " quotes)` : message);
     }
   }
 
-  return <textarea rows={rows} defaultValue={JSON.stringify(value, null, 2)} onBlur={handleBlur} spellCheck={false} />;
+  return (
+    <>
+      <textarea
+        rows={rows}
+        value={draft}
+        onChange={handleChange}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        spellCheck={false}
+        autoCorrect="off"
+        autoCapitalize="off"
+        aria-invalid={error !== null}
+      />
+      {error && <p className="notice" role="alert">Not saved yet: {error}</p>}
+    </>
+  );
 }
 
 export function Highlight({ text, query }: { text: string; query: string }) {

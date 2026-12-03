@@ -1,4 +1,5 @@
 import type { useVectorRetrieval } from "../hooks/useVectorRetrieval";
+import { NumberInput } from "../pages/shared";
 
 export function VectorRetrievalSettings({ retrieval }: { retrieval: ReturnType<typeof useVectorRetrieval> }) {
   const { state, service } = retrieval;
@@ -36,10 +37,10 @@ export function VectorRetrievalSettings({ retrieval }: { retrieval: ReturnType<t
       </div>
       <details>
         <summary>Retrieval tuning</summary>
-        <label>Maximum candidates <input type="number" min="1" max="20" value={state.settings.maxCandidates} onChange={event => service.configure({ maxCandidates: event.target.valueAsNumber })} /></label>
-        <label>Minimum cosine similarity <input type="number" min="0" max="1" step="0.01" value={state.settings.minSimilarity} onChange={event => service.configure({ minSimilarity: event.target.valueAsNumber })} /></label>
-        <label>Recent in-story messages <input type="number" min="1" max="8" value={state.settings.historyMessages} onChange={event => service.configure({ historyMessages: event.target.valueAsNumber })} /></label>
-        <label>Maximum wait (ms) <input type="number" min="25" max="2000" step="25" value={state.settings.waitMs} onChange={event => service.configure({ waitMs: event.target.valueAsNumber })} /></label>
+        <label>Maximum candidates <NumberInput min={1} max={20} value={state.settings.maxCandidates} onChange={maxCandidates => service.configure({ maxCandidates })} /></label>
+        <label>Minimum cosine similarity <NumberInput min={0} max={1} step={0.01} value={state.settings.minSimilarity} onChange={minSimilarity => service.configure({ minSimilarity })} /></label>
+        <label>Recent in-story messages <NumberInput min={1} max={8} value={state.settings.historyMessages} onChange={historyMessages => service.configure({ historyMessages })} /></label>
+        <label>Maximum wait (ms) <NumberInput min={25} max={2000} step={25} value={state.settings.waitMs} onChange={waitMs => service.configure({ waitMs })} /></label>
       </details>
     </section>
   );

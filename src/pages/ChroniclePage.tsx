@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { displayedBrainThoughts } from "../memory/displayedBrainThoughts";
 import type { AdventurePageProps } from "./pageTypes";
+import { NumberInput } from "./shared";
 
 const PAGE_SIZE = 100;
 
@@ -47,8 +48,8 @@ export function ChroniclePage({ adventure, dispatch, loading = false, onEvaluate
 
       {onEvaluateStoryCards && <details className="panel"><summary>Evaluate Story Card Updates</summary>
         <p className="muted">One requested background-model evaluation of up to ten narrator entries. This does not continue or rewrite the story. Candidates appear in Memory Inbox for review.</p>
-        <label>From entry <input type="number" min={1} max={messages.length || 1} value={rangeStart} onChange={event => setRangeStart(Number(event.target.value))} /></label>
-        <label>Through entry <input type="number" min={rangeStart} max={messages.length || 1} value={rangeEnd} onChange={event => setRangeEnd(Number(event.target.value))} /></label>
+        <label>From entry <NumberInput min={1} max={messages.length || 1} value={rangeStart} onChange={setRangeStart} /></label>
+        <label>Through entry <NumberInput min={rangeStart} max={messages.length || 1} value={rangeEnd} onChange={setRangeEnd} /></label>
         <button type="button" disabled={loading} onClick={() => void evaluate(messages.slice(Math.max(0, rangeStart - 1), rangeEnd).filter(message => message.role === "assistant").map(message => message.id))}>Evaluate range</button>
         {evaluationStatus && <p role="status">{evaluationStatus}</p>}
       </details>}

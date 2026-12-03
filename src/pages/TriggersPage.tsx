@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { TriggerEvaluationMode, TriggerMatchType, TriggerSource } from "../types/adventure";
 import { makeTriggerRule } from "../state/defaults";
 import type { AdventurePageProps } from "./pageTypes";
-import { CheckboxField, Field, JsonTextarea, NumberInput, UpdatedAtBadge, commaList, fromCommaList } from "./shared";
+import { CheckboxField, CommaListInput, Field, JsonTextarea, NumberInput, UpdatedAtBadge } from "./shared";
 
 const sources: TriggerSource[] = ["input", "output", "both"];
 const matchTypes: TriggerMatchType[] = ["keyword", "phrase", "regex"];
@@ -203,9 +203,9 @@ export function TriggersPage({ adventure, dispatch }: AdventurePageProps) {
                     />
                   </Field>
                   <Field label="Patterns">
-                    <input
-                      value={commaList(rule.patterns)}
-                      onChange={(event) => dispatch({ type: "UPDATE_TRIGGER_RULE", triggerRuleId: rule.id, patch: { patterns: fromCommaList(event.target.value) } })}
+                    <CommaListInput
+                      values={rule.patterns}
+                      onChange={(patterns) => dispatch({ type: "UPDATE_TRIGGER_RULE", triggerRuleId: rule.id, patch: { patterns } })}
                     />
                   </Field>
                   <Field label="Conditions JSON">
