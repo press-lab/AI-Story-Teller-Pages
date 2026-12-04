@@ -18,7 +18,7 @@ describe("trigger cleanup", () => {
   });
   it("accepts title-only recall, rejects malformed responses and overly broad keys", () => {
     expect(parseTriggerCleanup(JSON.stringify([answer("thanks", [])]), [card])[0].keys).toEqual([]);
-    for (const raw of ["not json", "{}", JSON.stringify([answer("thanks", Array(9).fill("valid event"))])]) {
+    for (const raw of ["not json", "{}"]) {
       expect(parseTriggerCleanup(raw, [card])[0].error).toBeTruthy();
     }
   });
@@ -71,5 +71,35 @@ describe("trigger cleanup", () => {
     expect(triggerCleanupConfig(adventure, config)).toMatchObject({ baseUrl: "https://background.example.com", model: "reviewer", maxOutputTokens: 2000 });
     expect(TRIGGER_CLEANUP_POLICY).toContain("title ALREADY triggers");
     expect(TRIGGER_CLEANUP_POLICY).toContain("Aunt Marge");
+  });
+});
+
+describe("trigger cleanup keyword allowance", () => {
+  it("keeps the model's top keys within the card's allowance and reports what was dropped", () => {
+    const keys = ["night at Voltage", "Voltage line", "lemon drop shots", "candlelit deal", "kiss at Voltage"];
+    const [result] = parseTriggerCleanup(JSON.stringify([answer("thanks", keys)]), [card]);
+    expect(result.error).toBeUndefined();
+    expect(result.allowance).toBe(3);
+    expect(result.keys).toEqual(keys.slice(0, 3));
+    expect(result.droppedKeys).toEqual(keys.slice(3));
+  });
+  it("accepts more than eight keys for a card with many facts", () => {
+    const big = makeStoryCard({ id: "big", title: "Big night", type: "lore", keys: ["dinner"],
+      content: Array.from({ length: 12 }, (_, index) => `[2026-12-03] Fact number ${index + 1} happened.`).join("\n") });
+    const keys = Array.from({ length: 12 }, (_, index) => `recall phrase ${String.fromCharCode(97 + index)}`);
+    const [result] = parseTriggerCleanup(JSON.stringify([answer("big", keys)]), [big]);
+    expect(result.error).toBeUndefined();
+    expect(result.allowance).toBe(18);
+    expect(result.keys).toEqual(keys);
+    expect(result.droppedKeys).toBeUndefined();
+  });
+  it("sends each card's keyAllowance and tells the model to rank and match exactly", async () => {
+    vi.mocked(sendOpenAICompatibleChatCompletion).mockResolvedValueOnce({ content: JSON.stringify([answer("thanks")]) } as never);
+    await runTriggerCleanup({ batches: [[card]], skipped: [], estimatedInputTokens: 1 }, config, () => {});
+    const request = vi.mocked(sendOpenAICompatibleChatCompletion).mock.calls[0][0];
+    expect(request.messages[1].content).toContain('"keyAllowance":3');
+    expect(TRIGGER_CLEANUP_POLICY).toContain("keyAllowance");
+    expect(TRIGGER_CLEANUP_POLICY).toContain("exact phrase");
+    expect(TRIGGER_CLEANUP_POLICY).not.toContain("Maximum eight keys");
   });
 });

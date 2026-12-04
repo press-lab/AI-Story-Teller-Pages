@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDefaultAdventure, makeStoryCard } from "../state/defaults";
-import { capAppendedKeys, generatedStoryCardTriggers, MAX_CARD_KEYS, resolveMemoryTarget, sanitizeStoryCardTriggers } from "./resolveMemoryTarget";
+import { appendKeys, generatedStoryCardTriggers, resolveMemoryTarget, sanitizeStoryCardTriggers } from "./resolveMemoryTarget";
 
 describe("resolveMemoryTarget", () => {
   it("appends current state to a legacy static profile", () => {
@@ -216,19 +216,36 @@ it.each(["character", "location"] as const)("routes same-subject facts to a %s d
   }
 });
 
-describe("capAppendedKeys", () => {
-  it("fills an existing card up to the cap and keeps existing keys first", () => {
+describe("appendKeys", () => {
+  it("adds new keys after the existing ones with no cap", () => {
     const incoming = Array.from({ length: 9 }, (_, index) => "new phrase " + String.fromCharCode(97 + index));
-    const keys = capAppendedKeys(["one", "two", "three"], incoming);
-    expect(keys).toHaveLength(MAX_CARD_KEYS);
+    const keys = appendKeys(["one", "two", "three"], incoming);
+    expect(keys).toHaveLength(12);
     expect(keys.slice(0, 3)).toEqual(["one", "two", "three"]);
   });
-  it("never grows or trims a card that is already at or over the cap", () => {
+  it("never trims a card that already has many keys", () => {
     const full = Array.from({ length: 12 }, (_, index) => "key " + String.fromCharCode(97 + index));
-    expect(capAppendedKeys(full, ["fresh phrase"])).toEqual(full);
+    expect(appendKeys(full, [])).toEqual(full);
+    expect(appendKeys(full, ["fresh phrase"])).toEqual([...full, "fresh phrase"]);
   });
   it("does not add case or punctuation duplicates", () => {
-    expect(capAppendedKeys(["Night at Voltage"], ["night at voltage!", "Louie"])).toEqual(["Night at Voltage", "Louie"]);
+    expect(appendKeys(["Night at Voltage"], ["night at voltage!", "Louie"])).toEqual(["Night at Voltage", "Louie"]);
+  });
+});
+
+describe("explicit key lists for an existing card are final", () => {
+  const existing = makeStoryCard({ id: "existing-id", title: "Studio night", type: "lore", content: "A night at the studio.", keys: ["studio night"] });
+  const state = { ...createDefaultAdventure(), storyCards: [existing] };
+  const body = "Dara shoved the door off the hinges and set up the camera.";
+  it("returns no generated phrases when an empty list is supplied for an existing card", () => {
+    expect(generatedStoryCardTriggers(state, "Studio night", body, [], "existing-id", "static", "lore")).toEqual([]);
+  });
+  it("still generates phrases for an existing card that has no keys yet", () => {
+    const keyless = { ...state, storyCards: [{ ...existing, keys: [] }] };
+    expect(generatedStoryCardTriggers(keyless, "Studio night", body, [], "existing-id", "static", "lore").length).toBeGreaterThan(0);
+  });
+  it("still generates phrases when no list is supplied", () => {
+    expect(generatedStoryCardTriggers(state, "Studio night", body, undefined, "existing-id", "static", "lore").length).toBeGreaterThan(0);
   });
 });
 

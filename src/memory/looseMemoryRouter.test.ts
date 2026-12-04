@@ -421,3 +421,24 @@ describe("model-suggested keys from the note", () => {
     expect(r.result.findings[0].suggestedTriggers?.length ?? 0).toBeGreaterThan(0);
   });
 });
+
+describe("keywords on an append respect the card's allowance", () => {
+  const update = (keys: string) => "(storyCard.lore.update: Production agreement = The twins agreed to produce 96 rune tattoos tomorrow. || Weasley Tattoo Business || New production commitment." + keys + ")";
+  const overAllowance = (a: Adventure) => { a.storyCards.find(card => card.id === "business")!.keys = Array.from({ length: 10 }, (_, index) => "existing phrase " + String.fromCharCode(97 + index)); };
+  it("always passes model keys, even when the card is already over its allowance", async () => {
+    const r = await routed(update(" [keys: tattoo shipments]"), overAllowance);
+    expect(r.result.findings[0]).toMatchObject({ targetId: "business", operation: "append" });
+    expect(r.result.findings[0].suggestedTriggers).toContain("tattoo shipments");
+  });
+  it("adds no locally generated keys when the card is at or over its allowance", async () => {
+    const r = await routed(update(""), overAllowance);
+    expect(r.result.findings[0]).toMatchObject({ targetId: "business", operation: "append" });
+    expect(r.result.findings[0].suggestedTriggers).toEqual([]);
+  });
+  it("lets locally generated keys fill only the spare room", async () => {
+    const r = await routed(update(""));
+    expect(r.result.findings[0]).toMatchObject({ targetId: "business", operation: "append" });
+    // One existing statement plus the new one gives an allowance of 3; the card holds 2 keys.
+    expect(r.result.findings[0].suggestedTriggers?.length ?? 0).toBeLessThanOrEqual(1);
+  });
+});

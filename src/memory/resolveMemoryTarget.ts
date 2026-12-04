@@ -111,15 +111,13 @@ export function sanitizeStoryCardTriggers(
   return result;
 }
 
-export const MAX_CARD_KEYS = 10;
-/** Appends never grow a card past the cap. Existing keys stay as they are. */
-export function capAppendedKeys(existing: string[], incoming: string[]): string[] {
+/** Adds new keys after the existing ones without duplicates. Never trims. Limits are applied by the caller. */
+export function appendKeys(existing: string[], incoming: string[]): string[] {
   const seen = new Set(existing.map(normalize));
   const result = [...existing];
   for (const key of incoming) {
-    if (result.length >= MAX_CARD_KEYS) break;
     const norm = normalize(key);
-    if (!seen.has(norm)) { seen.add(norm); result.push(key); }
+    if (norm && !seen.has(norm)) { seen.add(norm); result.push(key); }
   }
   return result;
 }
@@ -147,6 +145,9 @@ export function generatedStoryCardTriggers(
   const supplied = sanitizeStoryCardTriggers(adventure, title, triggers, targetId, memoryMode, content);
   if (type === "character") return sanitizeStoryCardTriggers(adventure, title, [title, ...supplied], targetId, "static", content);
   if (supplied.length) return supplied;
+  // An explicit list for an existing card that already has keys is final, even when empty. Local generation is for new
+  // cards and cards with no keys yet (such as freshly generated ones), which have nothing to protect.
+  if (triggers !== undefined && targetId && adventure.storyCards.some(card => card.id === targetId && card.keys.length > 0)) return supplied;
   const cardText = `${title}\n${content.split(/VOICE CONTRACT/i)[0]}`;
   const namedEvents = type === "lore"
     ? sanitizeStoryCardTriggers(adventure, title, Array.from(cardText.matchAll(NAMED_EVENT_RECALL), match => match[0]),

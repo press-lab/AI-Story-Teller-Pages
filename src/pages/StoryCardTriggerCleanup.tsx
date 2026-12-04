@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProviderConfig, StoryCardType } from "../types/adventure";
 import type { AdventurePageProps } from "./pageTypes";
-import { planTriggerCleanup, runTriggerCleanup, triggerCleanupConfig, triggerCleanupSnapshot, type TriggerCleanupResult } from "../memory/storyCardTriggerCleanup";
+import { cardKeyAllowance, planTriggerCleanup, runTriggerCleanup, triggerCleanupConfig, triggerCleanupSnapshot, type TriggerCleanupResult } from "../memory/storyCardTriggerCleanup";
 
 export function StoryCardTriggerCleanup({ adventure, dispatch, providerConfig, loading }: AdventurePageProps & { providerConfig: ProviderConfig; loading?: boolean }) {
-  const [scope, setScope] = useState<StoryCardType | "all">("all");
+  const [scope, setScope] = useState<StoryCardType | "all" | "overAllowance">("all");
   const [results, setResults] = useState<TriggerCleanupResult[]>([]);
   const [decisions, setDecisions] = useState<Record<string, string>>({});
   const [running, setRunning] = useState(false);
@@ -17,7 +17,8 @@ export function StoryCardTriggerCleanup({ adventure, dispatch, providerConfig, l
   const setup = useMemo(() => {
     try {
       const config = triggerCleanupConfig(adventure, providerConfig);
-      const cards = adventure.storyCards.filter(card => card.type !== "relationship" && (scope === "all" || card.type === scope));
+      const cards = adventure.storyCards.filter(card => card.type !== "relationship" && (scope === "all"
+        || (scope === "overAllowance" ? card.keys.length > cardKeyAllowance(card) : card.type === scope)));
       return { config, cards, plan: planTriggerCleanup(cards, config) };
     } catch { return undefined; }
   }, [adventure, providerConfig, scope]);
@@ -64,7 +65,7 @@ export function StoryCardTriggerCleanup({ adventure, dispatch, providerConfig, l
     <p>The title already triggers recall. Review natural alternate names and memorable event references without changing card content.</p>
     <p>Relationship Cards recall through linked characters and have no phrase triggers.</p>
     <label>Cards to review <select aria-label="Trigger cleanup category" value={scope} disabled={running} onChange={event => setScope(event.target.value as typeof scope)}>
-      <option value="all">All Story Cards</option><option value="character">Character</option><option value="location">Location</option><option value="object">Object</option><option value="lore">Lore</option><option value="faction">Faction</option><option value="custom">Custom</option>
+      <option value="all">All Story Cards</option><option value="overAllowance">Cards over their keyword allowance</option><option value="character">Character</option><option value="location">Location</option><option value="object">Object</option><option value="lore">Lore</option><option value="faction">Faction</option><option value="custom">Custom</option>
     </select></label>
     {setup ? <p className="muted">{setup.cards.length} cards selected; {setup.plan.batches.length} sequential AI requests; approximately {setup.plan.estimatedInputTokens.toLocaleString()} input tokens, plus output. Uses the background provider when configured. {setup.plan.skipped.length} cards require manual review. Full card text is sent; none is truncated.</p>
       : <p role="alert">Correct the background provider settings before running cleanup.</p>}
@@ -82,6 +83,7 @@ export function StoryCardTriggerCleanup({ adventure, dispatch, providerConfig, l
       {result.error ? <p role="alert">{result.error}</p> : <>
         <p><strong>Existing:</strong> {result.oldKeys.join(", ") || "Title only"}</p>
         <p><strong>Proposed:</strong> {result.keys?.join(", ") || "Title only"}</p>
+        {result.allowance !== undefined && <p className="muted">Allowance {result.allowance} keywords for this card's facts.{result.droppedKeys?.length ? ` Suggested ${result.keys!.length + result.droppedKeys.length}, kept the top ${result.keys!.length}. Dropped: ${result.droppedKeys.join(", ")}` : ""}</p>}
         <p>{result.reason}</p>
         {result.splitNote && <p><strong>Possible separate event (review only):</strong> {result.splitNote}</p>}
         {decisions[result.cardId] ? <p>{decisions[result.cardId]}</p> : JSON.stringify(result.keys) === JSON.stringify(result.oldKeys) ? <p>No change needed.</p> : <>

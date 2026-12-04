@@ -2057,7 +2057,7 @@ it.each(["pending", "rejected"] as const)("records narrated facts independently 
   expect(lateApproval.storyCards).toEqual(state.storyCards);
 });
 
-describe("appended Story Card keys are capped", () => {
+describe("appended Story Card keys", () => {
   function approveAppend(existingKeys: string[], proposedKeys: string[]) {
     const base = baseAdventure();
     const card = makeStoryCard({ id: "voltage", title: "Meeting Dara at Voltage", type: "lore", content: "They met in line.", keys: existingKeys });
@@ -2069,18 +2069,17 @@ describe("appended Story Card keys are capped", () => {
     state = reduce(state, { type: "APPROVE_MEMORY_PROPOSAL", proposalId: "append-keys" });
     return state.storyCards.find(entry => entry.id === "voltage")!;
   }
-  it("leaves a card that already has ten keys unchanged", () => {
+  it("adds a model key to a card that already has ten keys, after the existing ones", () => {
     const existing = Array.from({ length: 10 }, (_, index) => "existing phrase " + String.fromCharCode(97 + index));
-    const updated = approveAppend(existing, ["note at the bar", "bar note"]);
+    const updated = approveAppend(existing, ["note at the bar"]);
     expect(updated.content).toContain("Dara left a note at the bar.");
-    expect(updated.keys).toEqual(existing);
+    expect(updated.keys).toHaveLength(11);
+    expect(updated.keys.slice(0, 10)).toEqual(existing);
+    expect(updated.keys[10]).toBe("note at the bar");
   });
-  it("adds new keys to a small card only up to ten, keeping the originals first", () => {
-    const updated = approveAppend(["night at Voltage", "Voltage line"],
-      Array.from({ length: 8 }, (_, index) => "bar phrase " + String.fromCharCode(97 + index)));
+  it("leaves keys unchanged when the proposal carries an empty explicit list for an existing card", () => {
+    const updated = approveAppend(["night at Voltage", "Voltage line"], []);
     expect(updated.content).toContain("Dara left a note at the bar.");
-    expect(updated.keys.length).toBeLessThanOrEqual(10);
-    expect(updated.keys.slice(0, 2)).toEqual(["night at Voltage", "Voltage line"]);
-    expect(updated.keys.length).toBeGreaterThan(2);
+    expect(updated.keys).toEqual(["night at Voltage", "Voltage line"]);
   });
 });

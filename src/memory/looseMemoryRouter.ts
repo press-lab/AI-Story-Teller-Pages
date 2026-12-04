@@ -9,9 +9,9 @@ import { eligibleAutonomousSubjects, parseAutonomousThoughtDrafts } from "./auto
 import { validateSinglePassFinding, validateSinglePassSource } from "./singlePassMemoryValidation";
 import { safeLoreAppendTarget, storyCardTargets } from "./storyCardSuggestions";
 import { matchingStoryCardEntities, characterParticipants } from "./storyCardEntities";
-import { generatedStoryCardTriggers } from "./resolveMemoryTarget";
+import { generatedStoryCardTriggers, sanitizeStoryCardTriggers } from "./resolveMemoryTarget";
 import { sameDayLoreCards } from "./datedLoreRouting";
-import { factsCovered, loreSubjectKey } from "./factCoverage";
+import { factsCovered, keyAllowance, loreSubjectKey } from "./factCoverage";
 import { findSupportingSentence } from "./supportingSentence";
 
 const normalize = (s: string) => s.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -196,6 +196,13 @@ export function buildLooseFinding(a: Adventure, source: Source, op: LooseMemoryO
       base.operation = card ? "append" : "create";
       base.memoryMode = card?.memoryMode ?? "static";
       base.suggestedTriggers = generatedStoryCardTriggers(a, base.title, op.content, op.suggestedKeys, card?.id, base.memoryMode, base.storyCardType);
+      // Model keys always join the card. Locally generated keys on an append only fill the card's spare allowance.
+      const modelKeys = op.suggestedKeys?.length
+        ? sanitizeStoryCardTriggers(a, base.title, op.suggestedKeys, card?.id, base.memoryMode, op.content) : [];
+      if (card && !modelKeys.length) {
+        const room = Math.max(0, keyAllowance(card.content + "\n" + op.content) - card.keys.length);
+        base.suggestedTriggers = base.suggestedTriggers.slice(0, room);
+      }
       // An attached source proves provenance, not completion. Preserve all factual modality in content.
       base.eventStatus = "unresolved";
       base.destinationCandidates = destination.candidates;

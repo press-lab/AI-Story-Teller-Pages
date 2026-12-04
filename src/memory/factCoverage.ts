@@ -81,6 +81,10 @@ export const loreSubjectKey = (item: { title: string; lore?: MemoryProposal["lor
 export function loreStatements(text: string): string[] {
   return text.split(/\n+|(?<=[.!?])\s+(?=[\p{Lu}\d])/u).map(s => s.trim()).filter(Boolean);
 }
+/** Keyword allowance grows with the facts a card records: 1.5 per statement, minimum 3. */
+export function keyAllowance(content: string): number {
+  return Math.max(3, Math.ceil(loreStatements(content).length * 1.5));
+}
 function loreFactKey(text: string): string {
   const months = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
   const datedText = text.replace(/^\s*[•*-]?\s*\[([^\]]+)\]/, (whole, label: string) => /^(?:turn|source|narrator)\b/i.test(label) ? whole : label);

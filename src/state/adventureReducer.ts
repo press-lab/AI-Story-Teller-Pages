@@ -52,7 +52,7 @@ import type {
 } from "../types/adventure";
 import { cardMatchesName, defaultNextTurnNote, makeBrain, makeComponent, makeStoryCard } from "./defaults";
 import { createId, nowIso } from "../utils/id";
-import { capAppendedKeys, generatedStoryCardTriggers, resolveMemoryTarget, sanitizeStoryCardTriggers } from "../memory/resolveMemoryTarget";
+import { appendKeys, generatedStoryCardTriggers, resolveMemoryTarget, sanitizeStoryCardTriggers } from "../memory/resolveMemoryTarget";
 import {
   appendSourceTurnIds,
 } from "../memory/storyCardPolicy";
@@ -862,7 +862,7 @@ function applyApprovedMemoryProposal(state: Adventure, proposal: MemoryProposal,
         // Lore novelty has already been checked against the latest destination.
         // Preserve distinct dates here; the legacy append helper strips bracket prefixes.
         content,
-        keys: capAppendedKeys(existing.keys, sanitizeStoryCardTriggers(state, existing.title,
+        keys: appendKeys(existing.keys, sanitizeStoryCardTriggers(state, existing.title,
           proposal.suggestedTriggers, existing.id, existing.memoryMode, safeContent)),
         sourceTurnIds: appendSourceTurnIds(existing.sourceTurnIds, proposal.sourceTurnId),
         ...(existing.type === "lore" ? { lore: { ...mergeLoreMetadata(existing.lore, proposal.lore ?? proposalLore(state, proposal)), occurredAt: existing.lore?.occurredAt, lastChangedAt: changeTime ?? existing.lore?.lastChangedAt } } : {}),

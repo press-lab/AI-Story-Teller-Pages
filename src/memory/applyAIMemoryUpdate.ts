@@ -1,4 +1,4 @@
-import { capAppendedKeys, sanitizeStoryCardTriggers } from "./resolveMemoryTarget";
+import { appendKeys, sanitizeStoryCardTriggers } from "./resolveMemoryTarget";
 import { makeStoryCardSuggestion } from "./storyCardSuggestions";
 import { createId, nowIso } from "../utils/id";
 import { isHistoricalLore } from "./storyCardArchitecture";
@@ -130,7 +130,7 @@ export function applyAIMemoryUpdate(adventure: Adventure, updates: AIMemoryUpdat
       if (!source) proposal.storyCardReview = undefined;
       proposal.storyCardPatch = {
         ...(update.state !== undefined ? { state: update.state } : {}),
-        ...(update.keys !== undefined ? { keys: capAppendedKeys(card.keys, sanitizeStoryCardTriggers(adventure, card.title, update.keys, card.id, card.memoryMode)) } : {}),
+        ...(update.keys !== undefined ? { keys: appendKeys(card.keys, sanitizeStoryCardTriggers(adventure, card.title, update.keys, card.id, card.memoryMode)) } : {}),
       };
       actions.push({ type: "ADD_MEMORY_PROPOSAL", proposal });
       appliedUpdates.push({ targetType: "storyCard", targetId: card.id, actionTypes: ["ADD_MEMORY_PROPOSAL"] });
