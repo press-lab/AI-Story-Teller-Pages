@@ -297,6 +297,8 @@ export function makeStoryCard(overrides: Omit<Partial<StoryCard>, "type"> & { ty
     lore: overrides.lore,
     autonomousDevelopment: overrides.autonomousDevelopment === true,
     ...(overrides.autonomousFrequency ? { autonomousFrequency: overrides.autonomousFrequency } : {}),
+    ...(overrides.linkedCardIds?.length ? { linkedCardIds: overrides.linkedCardIds } : {}),
+    ...(overrides.isPlayer ? { isPlayer: true } : {}),
     relationship: overrides.relationship,
     memoryMode,
     compactKind: overrides.compactKind,

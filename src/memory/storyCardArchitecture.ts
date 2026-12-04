@@ -38,8 +38,10 @@ export function migrateStoryCard(card: Omit<StoryCard, "type"> & { type: StoryCa
     status: historical || card.memoryMode === "historical" ? "completed" : "unresolved",
     sourceMessageIds: card.eventMemory?.sourceMessageIds ?? card.sourceTurnIds ?? [],
   } satisfies LoreMetadata : validLore;
-  const { relationship, lore: _lore, ...fields } = card;
-  const rest = { ...fields, autonomousDevelopment: card.autonomousDevelopment === true };
+  const { relationship, lore: _lore, linkedCardIds, isPlayer, ...fields } = card;
+  const links = [...new Set((Array.isArray(linkedCardIds) ? linkedCardIds : []).filter((id): id is string => typeof id === "string" && id !== card.id))];
+  const rest = { ...fields, autonomousDevelopment: card.autonomousDevelopment === true,
+    ...(links.length ? { linkedCardIds: links } : {}), ...(type === "character" && isPlayer === true ? { isPlayer: true } : {}) };
   if (type === "relationship") {
     const ids = relationship?.characterIds;
     return {

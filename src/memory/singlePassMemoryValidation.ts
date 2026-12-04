@@ -1,5 +1,6 @@
 import { autonomousEventFingerprint, autonomousSubjectSnapshot, isEligibleAutonomousSubject, validAutonomousThoughtDraft } from "./autonomousLore";
 import { arcReferenceState, eligibleArc } from "./currentArc";
+import { sceneLinksForLore } from "./linkedCards";
 import { relationshipMatches, relationshipProposalError, validateRelationshipIds } from "./relationshipCards";
 import { originalLoreEvidence, routeDatedLoreProposal } from "./datedLoreRouting";
 import { storyCardMeaningReviewReason } from "./storyCardMeaningReview";
@@ -115,7 +116,10 @@ export function toSinglePassProposal(a: Adventure, sourceId: string, checkpoint:
       cardOperation: f.operation === "append" ? "append" : "create", appendContent: f.operation === "append" ? true : undefined, requiresReview: review || reviewReasons.length > 0,
       lore: f.autonomous ? { status: f.eventStatus ?? "unresolved", sourceMessageIds: [],
         knownTo: f.autonomous.knownTo, autonomous: f.autonomous.provenance }
-        : f.storyCardType === "lore" ? { ...p.lore, status: f.eventStatus!, sourceMessageIds: ids } : undefined };
+        : f.storyCardType === "lore" ? { ...p.lore, status: f.eventStatus!, sourceMessageIds: ids } : undefined,
+      // Local links only: autonomous lore links to its subjects; other lore links to scene characters and locations.
+      linkedCardIds: f.autonomous ? [...f.autonomous.provenance.subjectCardIds]
+        : f.storyCardType === "lore" ? sceneLinksForLore(a.storyCards, f.content!, checkpoint.sourceContent) : undefined };
     if (f.autonomous) {
       const recipients = new Set(Object.values(checkpoint.autonomousCharacters ?? {}));
       const seen = new Set<string>();

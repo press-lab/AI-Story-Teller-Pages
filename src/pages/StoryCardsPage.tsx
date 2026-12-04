@@ -1,6 +1,7 @@
 import { autonomousSubjectNames, isAutonomousLore, isEligibleAutonomousSubject } from "../memory/autonomousLore";
 import { normalizeAutonomousFrequency } from "../memory/autonomousSchedule";
 import { RelationshipParticipants } from "./RelationshipParticipants";
+import { CardLinksEditor } from "./CardLinksEditor";
 import { linkedRelationships, relationshipCardError, relationshipMatches, relationshipTitle, relationshipWriteError, validateRelationshipIds } from "../memory/relationshipCards";
 import { StoryCardTriggerCleanup } from "./StoryCardTriggerCleanup";
 import { LoreChronologyEditor } from "./StoryCardChronology";
@@ -48,6 +49,7 @@ function CardSummary({ card, query, participantNames }: { card: StoryCard; query
         {card.type !== "lore" && card.autonomousDevelopment === true && <span className="badge">Autonomous Subject</span>}
         {card.type === "lore" && isAutonomousLore(card.lore?.autonomous) && <span className="badge">Autonomous Lore</span>}
         {!card.active && <span className="badge badge-inactive">Inactive</span>}
+        {card.isPlayer && <span className="badge">Player</span>}
         {card.pinned && <span className="badge badge-pinned">Pinned</span>}
         {card.protected && <span className="badge badge-protected">Protected</span>}
         {card.priority > 0 && <span className="badge badge-priority">p{card.priority}</span>}
@@ -811,6 +813,13 @@ export function StoryCardsPage({
                       onChange={(checked) => dispatch({ type: checked ? "PIN_STORY_CARD" : "UNPIN_STORY_CARD", storyCardId: card.id })}
                     />
                   </div>
+                  {card.type === "character" && <CheckboxField
+                    label="This is the player (never linked automatically)"
+                    checked={card.isPlayer === true}
+                    onChange={(checked) => dispatch({ type: "UPDATE_STORY_CARD", storyCardId: card.id, patch: { isPlayer: checked } })}
+                  />}
+                  {card.type !== "relationship" && <CardLinksEditor card={card} cards={adventure.storyCards}
+                    onChange={(linkedCardIds) => dispatch({ type: "UPDATE_STORY_CARD", storyCardId: card.id, patch: { linkedCardIds } })} />}
                   {card.type === "lore" && isAutonomousLore(card.lore?.autonomous) &&
                     <p>Originating subjects: {autonomousSubjectNames(adventure, card.lore.autonomous).join(", ")}</p>}
                   <div className="grid two">

@@ -59,7 +59,7 @@ Pure function — builds the provider payload each turn. Sections are assembled 
 | 1 | `aiInstructions` | B. AI Instructions | All active `aiInstructions` components |
 | 2 | `plotEssentials` | C. Plot Essentials | `plotEssentials` components |
 | 3 | `components` | E. Components | Always-on or pinned non-special-typed components |
-| 4 | `storyCards` | F. Story Cards | Triggered, always, or pinned story cards |
+| 4 | `storyCards` | F. Story Cards | Triggered, always, pinned, or [linked](docs/story-card-architecture.md#linked-cards) story cards (linked pickups: one hop, max 4 per build) |
 | 5 | `brains` | G. Brains | Triggered or pinned brain entries (thoughts only) |
 | 10 | `nextTurnNote` | J. Next Output Bias | Active next-turn note |
 | 10.5 | `challengeMode` | M. Continuity Challenge | Injected instruction when `challengeMode` is active |

@@ -127,3 +127,12 @@ The model proposes natural alternate names, event references and distinctive con
 Review each card's existing/proposed keys, explanation and optional split note. Apply or reject individually. Apply changes only keys through the reducer, and refuses results if the card's title, category, matching mode, context content or existing keys have changed. Results are a temporary preview: leaving the page discards unapplied proposals and stops further batches. Existing title matching, context budgets, inclusion controls, card facts and provenance remain unchanged.
 
 Trigger cleanup approvals support **Replace**, **Append**, or **Reject** per card, plus **Append All Pending Triggers** and **Replace All Pending Triggers**. Append preserves every existing phrase and adds proposed phrases without case-insensitive duplicates; it does not truncate existing keys to the generation limit. Bulk approvals process only pending changed results, skip failed/rejected/already approved results, and validate each destination snapshot independently. Neither action makes additional AI requests.
+
+## Linked cards
+
+Any Story Card can be linked to any number of other cards (`linkedCardIds`, stored on one card, read in both directions). Links are edited in **Linked cards** on each card. A Character card can be marked **This is the player** (`isPlayer`, at most one per adventure); that card is never linked automatically.
+
+- **Autonomous lore** is linked to its subject cards when committed.
+- **Other new lore** is linked to Character cards (never the player) named in both the memory note and the scene it came from, plus Location cards named in both. The check is local (`sceneLinksForLore`). Automatic links only point at non-lore cards; the user may link lore to lore by hand. Automatic memory only adds links, never removes them.
+- **Recall:** links are another way a card is picked up, never a filter. Cards already included by triggers, pins or semantic retrieval are sources. Active, non-manual cards linked to a source are added after chained triggers, one hop only, newest first, at most `MAX_LINKED_CARDS_PER_BUILD` (4), and only if they fit without displacing baseline memory. The player card and pinned or always-included cards are not sources. Decisions are logged as `linked_card`; unfit cards are logged `budget_exceeded`. Cards with no links behave as before.
+- **Inline One Pass is unchanged.** Links add no model field, prompt text, or provider request. They are computed locally when memory is committed and read locally during context assembly.

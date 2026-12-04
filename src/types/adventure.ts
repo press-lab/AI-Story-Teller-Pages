@@ -400,6 +400,10 @@ export interface StoryCard {
   autonomousDevelopment?: boolean;
   /** Consider this subject every minTurns to maxTurns story turns, chosen at random. Missing means every turn. */
   autonomousFrequency?: { minTurns: number; maxTurns: number };
+  /** Cards linked to this one. Recall treats links as two-way; stored once. Never changes the model request. */
+  linkedCardIds?: string[];
+  /** Character only. At most one per adventure. Never auto-linked. */
+  isPlayer?: boolean;
   id: string;
   title: string;
   keys: string[];
@@ -741,6 +745,8 @@ export interface MemoryPlacementValidation {
 }
 
 export interface MemoryProposal {
+  /** Local links added when this proposal commits to a Story Card. Added, never removed, by automatic memory. */
+  linkedCardIds?: string[];
   autonomousThoughtDrafts?: AutonomousThoughtDraft[];
   autonomousThoughtEventFingerprint?: string;
   autonomousThoughtOrigin?: AutonomousThoughtOrigin;

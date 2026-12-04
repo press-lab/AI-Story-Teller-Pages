@@ -28,6 +28,7 @@ import { MEMORY_EVALUATION_GROUPS, memoryTargetMatches } from "../memory/memoryC
 import { memoryEvidenceWindow } from "../memory/memoryEvidenceWindow";
 import { scanStoryCardExchange, equivalentStoryCardSuggestions, mergeStoryCardSuggestions, suggestionSourceValid, storyCardScanFingerprint, storyCardMustBeReviewed, uniqueStoryCardTitle } from "../memory/storyCardSuggestions";
 import { mergeLoreMetadata, migrateStoryCard, primaryStoryCardType, isHistoricalLore, proposalLore } from "../memory/storyCardArchitecture";
+import { normalizeLinks } from "../memory/linkedCards";
 import { readStoryTime, formatStoryTime, reconcileStoryClock, transitionKey, initialStoryClock } from "../memory/storyTime";
 import { sameEventMemory } from "../memory/eventMemory";
 import type {
@@ -171,6 +172,31 @@ function touchAdventure(state: Adventure, patch: Partial<Adventure>): Adventure 
   }
   if (patch.messages && !("storyClock" in patch)) next.storyClock = reconcileStoryClock(state.storyClock, patch.messages);
   return next;
+}
+
+/** After a card is written: keep its links to existing cards only, and at most one player card. */
+function settleCardLinks(cards: StoryCard[], changedId: string): StoryCard[] {
+  const changed = cards.find(card => card.id === changedId);
+  if (!changed) return cards;
+  return cards.map(card => {
+    if (card.id === changedId) {
+      const links = normalizeLinks(cards, card.id, card.linkedCardIds);
+      if (JSON.stringify(links) === JSON.stringify(card.linkedCardIds)) return card;
+      const { linkedCardIds: _old, ...rest } = card;
+      return links ? { ...rest, linkedCardIds: links } : rest;
+    }
+    if (changed.isPlayer && card.isPlayer) { const { isPlayer: _old, ...rest } = card; return touch(rest); }
+    return card;
+  });
+}
+
+function removeCardLinks(cards: StoryCard[], deletedId: string): StoryCard[] {
+  return cards.map(card => {
+    if (!card.linkedCardIds?.includes(deletedId)) return card;
+    const { linkedCardIds, ...rest } = card;
+    const links = linkedCardIds.filter(id => id !== deletedId);
+    return touch(links.length ? { ...rest, linkedCardIds: links } : rest);
+  });
 }
 
 function upsertById<T extends { id: string }>(items: T[], item: T): T[] {
@@ -865,6 +891,7 @@ function applyApprovedMemoryProposal(state: Adventure, proposal: MemoryProposal,
         keys: appendKeys(existing.keys, sanitizeStoryCardTriggers(state, existing.title,
           proposal.suggestedTriggers, existing.id, existing.memoryMode, safeContent)),
         sourceTurnIds: appendSourceTurnIds(existing.sourceTurnIds, proposal.sourceTurnId),
+        ...(proposal.linkedCardIds?.length ? { linkedCardIds: [...new Set([...(existing.linkedCardIds ?? []), ...proposal.linkedCardIds])] } : {}),
         ...(existing.type === "lore" ? { lore: { ...mergeLoreMetadata(existing.lore, proposal.lore ?? proposalLore(state, proposal)), occurredAt: existing.lore?.occurredAt, lastChangedAt: changeTime ?? existing.lore?.lastChangedAt } } : {}),
       }), proposalMemoryMeta("append"));
     } else {
@@ -886,12 +913,13 @@ function applyApprovedMemoryProposal(state: Adventure, proposal: MemoryProposal,
           autonomousDevelopment: false,
           type: proposal.storyCardType ?? "custom",
           lore: proposal.lore,
+          linkedCardIds: proposal.linkedCardIds,
         })),
         proposalMemoryMeta("create"),
       );
     }
     if (proposal.evaluationSource) storyCard = { ...storyCard, lastAutoUpdateTurn: state.activeState.turn };
-    let cards = upsertById(state.storyCards, storyCard);
+    let cards = settleCardLinks(upsertById(state.storyCards, storyCard), storyCard.id);
 
     return { storyCards: cards };
   }
@@ -1593,12 +1621,12 @@ function reduceAdventure(state: Adventure, action: AdventureAction): Adventure {
       const card = migrateStoryCard(action.storyCard);
       const previous = state.storyCards.find(candidate => candidate.id === card.id);
       if (relationshipWriteError(state.storyCards, previous, card)) return state;
-      return touchAdventure(state, { storyCards: upsertById(state.storyCards, touch(card)) });
+      return touchAdventure(state, { storyCards: settleCardLinks(upsertById(state.storyCards, touch(card)), card.id) });
     }
     case "DELETE_STORY_CARD":
       if (state.storyCards.some(card => card.id === action.storyCardId && card.type === "character")
         && linkedRelationships(state.storyCards, action.storyCardId).length) return state;
-      return touchAdventure(state, { storyCards: deleteById(state.storyCards, action.storyCardId) });
+      return touchAdventure(state, { storyCards: removeCardLinks(deleteById(state.storyCards, action.storyCardId), action.storyCardId) });
     case "ACTIVATE_STORY_CARD": {
       const card = state.storyCards.find(candidate => candidate.id === action.storyCardId);
       if (card && relationshipCardError(state.storyCards, card)) return state;
@@ -1629,7 +1657,7 @@ function reduceAdventure(state: Adventure, action: AdventureAction): Adventure {
       }
       const next = migrateStoryCard(previous.eventMemory ? { ...patched, memoryMode: "historical", autoUpdate: false } : patched);
       if (relationshipWriteError(state.storyCards, previous, next)) return state;
-      return touchAdventure(state, { storyCards: updateById(state.storyCards, action.storyCardId, () => next) });
+      return touchAdventure(state, { storyCards: settleCardLinks(updateById(state.storyCards, action.storyCardId, () => next), action.storyCardId) });
     }
     case "APPLY_STORY_CARD_UPDATE":
       if (state.storyCards.some(card => card.id === action.storyCardId && (card.type === "relationship" || card.lore?.autonomous))) return state;

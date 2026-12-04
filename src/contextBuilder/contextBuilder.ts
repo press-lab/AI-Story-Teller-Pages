@@ -1,12 +1,14 @@
 import { resolveRelationshipCardTriggers } from "./relationshipCardTriggers";
 import { arcNarrationGuidance, eligibleArc } from "../memory/currentArc";
 import { resolveChainedStoryCardTriggers } from "./chainedStoryCardTriggers";
+import { cardsLinkedTo, MAX_LINKED_CARDS_PER_BUILD, playerCardId } from "../memory/linkedCards";
 import { isHistoricalLore, loreExcerpt } from "../memory/storyCardArchitecture";
 import { formatStoryTimeWithWeekday } from "../memory/storyTime";
 import { selectEventMemories } from "../memory/eventMemory";
 import { PLOT_MEMORY_THRESHOLD } from "../ai/authoringBestPractices";
 import type {
   Adventure,
+  StoryCard,
   BrainEntry,
   ContextBuildResult,
   ContextBuildDecision,
@@ -847,6 +849,44 @@ export function buildContext(adventure: Adventure, options: BuildOptions = {}): 
     while (totalTokens(propose()) > budget && dropOldestRecent()) { /* Keep the newest entry protected. */ }
     sections = propose();
     decisions.push(decision(next, "included", "chained_trigger", detail));
+    if (excerpt.truncated) decisions.push(decision(next, "truncated", "budget_exceeded", "Lore excerpt bounded by card token budget; full history remains in Content."));
+  }
+  // Linked cards: a second pickup path beside triggers, never a filter. One hop from the frozen baseline,
+  // capped, and never displacing baseline memory. The player card and always-present cards are not sources,
+  // since their links would act as auto-pull.
+  const playerId = playerCardId(adventure.storyCards);
+  const inStoryCards = new Set((sections.find(entry => entry.id === "storyCards")?.items ?? []).map(entry => entry.id));
+  const linkedPicks = new Map<string, { card: StoryCard; sourceTitle: string; sourceContent: string }>();
+  for (const source of baselineItems.filter(entry => entry.sourceType === "storyCard" && entry.id !== playerId
+    && !entry.pinned && entry.inclusionPolicy !== "always")) {
+    for (const card of cardsLinkedTo(adventure.storyCards, source.id)) {
+      if (linkedPicks.has(card.id) || inStoryCards.has(card.id) || !card.active || card.type === "relationship"
+        || card.inclusionPolicy === "manual" || excludedItems.some(entry => entry.sourceType === "storyCard" && entry.id === card.id)) continue;
+      linkedPicks.set(card.id, { card, sourceTitle: source.title, sourceContent: source.content });
+    }
+  }
+  const pickedLinks = [...linkedPicks.values()]
+    .sort((a, b) => b.card.updatedAt.localeCompare(a.card.updatedAt) || b.card.priority - a.card.priority)
+    .slice(0, MAX_LINKED_CARDS_PER_BUILD);
+  for (const { card, sourceTitle, sourceContent } of pickedLinks) {
+    const historical = isHistoricalLore(card) || card.memoryMode === "historical";
+    const excerpt = loreExcerpt(card, storyCardContextContent(card), sourceContent);
+    const next = item(card.id, "storyCard", card.title, (historical ? "Historical reference; use only when relevant, do not force a callback.\n" : "") + excerpt.content, card.priority, card.protected, card.pinned, card.active, card.inclusionPolicy, "user");
+    const detail = `Linked card: ${sourceTitle} ↔ ${card.title}.`;
+    const propose = () => recalculate(sections.map(entry => entry.id === "storyCards"
+      ? { ...entry, items: prioritySort([...entry.items, next]) }
+      : entry));
+    resolvedChainedIds.add(card.id);
+    const removableHistoryTokens = sections.find(entry => entry.id === "recentMessages")?.items
+      .filter(entry => isDroppable("recentMessages", entry))
+      .reduce((sum, entry) => sum + entry.tokenEstimate, 0) ?? 0;
+    if (totalTokens(propose()) - removableHistoryTokens > budget) {
+      pushExcluded("storyCard", card.id, card.title, "budget_exceeded", `${detail} Linked but could not fit in the remaining context budget.`);
+      continue;
+    }
+    while (totalTokens(propose()) > budget && dropOldestRecent()) { /* Keep the newest entry protected. */ }
+    sections = propose();
+    decisions.push(decision(next, "included", "linked_card", detail));
     if (excerpt.truncated) decisions.push(decision(next, "truncated", "budget_exceeded", "Lore excerpt bounded by card token budget; full history remains in Content."));
   }
   for (const card of unmatchedStoryCards) {
