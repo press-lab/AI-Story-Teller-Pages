@@ -375,6 +375,11 @@ it("supplies an explicit pooled personality reference for every matched Brain wi
   }
   expect(buildSinglePassMemoryMessages(batch)[0].content).toContain("Consider EVERY eligible existing Brain");
   expect(buildSinglePassMemoryMessages(batch)[0].content).toContain("One ongoing conversation is one development");
+  const brainPolicy = buildSinglePassMemoryMessages(batch)[0].content;
+  expect(brainPolicy).toContain("become that character");
+  expect(brainPolicy).toContain("treat its ambitions as what this character is working toward");
+  expect(brainPolicy).toContain("Do not restate what just happened");
+  expect(brainPolicy).toContain("Often, but not always, these are goals, intentions and plans");
   expect(singlePassPersonality("Biography. ".repeat(200) + "Personality: proud and pragmatic.")).toMatch(/^Personality: proud and pragmatic/);
 });
 it("uses linked profiles first, unique normalized name/alias fallback, and never ambiguous profiles", () => {
