@@ -137,8 +137,8 @@ export function MemorySuggestionBuilder({ adventure, providerConfig, loading, on
         </section>)}</details>
       </div>}
     </details>
-    {preview.value && <p>Input: {preview.value.estimatedCharacters.toLocaleString()} characters · estimated {preview.value.estimatedTokens.toLocaleString()} tokens · allowance: {preview.value.availableTokens.toLocaleString()} tokens{request.destination === "storyCard" ? " (advisory)" : ""}.</p>}
-    {preview.value?.overAllowance && <p role="status">Above the displayed allowance. Card suggestions can still be sent in full; this tool will not shorten or block them. The model provider’s own limits still apply.</p>}
+    {preview.value && <p>Input: {preview.value.estimatedCharacters.toLocaleString()} characters · estimated {preview.value.estimatedTokens.toLocaleString()} tokens · allowance: {preview.value.availableTokens.toLocaleString()} tokens (advisory).</p>}
+    {preview.value?.overAllowance && <p role="status">Above the displayed allowance. Suggestions can still be sent in full; this tool will not shorten or block them. The model provider’s own limits still apply.</p>}
     {preview.error && <p role="alert">{preview.error}</p>}
     {request.destination === "component" && <p className="muted">Always means available in context, subject to the existing budget rules. It does not require a mention every response.</p>}
     <button type="button" className="primary-action" disabled={Boolean(preview.error) || request.action === "draft" && !request.description.trim()} onClick={() => void create()}>{busy ? "Creating…" : "Create suggestion"}</button>

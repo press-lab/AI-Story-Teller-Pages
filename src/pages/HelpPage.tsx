@@ -174,7 +174,7 @@ npm.cmd run test:live   # optional, uses .env.test.local`}</pre>
           Choose all or selected components, reference cards, and a previous-entry count. The card picker supports search,
           type filters, and a selected-only view. Selected references and one-hop triggered cards are sent in full.
           The preview lists added cards with their source and trigger, and exposes the full request.
-          For Story Card suggestions, the input allowance is advisory; component drafts still enforce it.
+          The input allowance is advisory for both Story Card and component suggestions. Nothing is shortened; the model provider's own limits still apply.
           Recent-play review supports Plot Essentials and Story Cards, including explicitly selected card update targets.
           These requested drafts always wait for your approval, even when automatic suggestions are hidden.
         </p>

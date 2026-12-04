@@ -163,7 +163,6 @@ export function draftPreview(adventure: Adventure, request: MemoryDraftRequest, 
   const reserve = config?.maxOutputTokens ?? 4096;
   const availableTokens = Math.max(0, limit - reserve - 512);
   const overAllowance = estimatedTokens > availableTokens;
-  if (overAllowance && request.destination !== "storyCard") throw new Error(`Draft request needs about ${estimatedTokens.toLocaleString()} input tokens; ${availableTokens.toLocaleString()} are available after the response reserve. Select fewer references or entries, or increase the configured context allowance. Nothing was shortened or sent.`);
   return { ...context, messages, estimatedTokens, estimatedCharacters, availableTokens, overAllowance };
 }
 

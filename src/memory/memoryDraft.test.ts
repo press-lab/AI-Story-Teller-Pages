@@ -82,11 +82,14 @@ describe("explicit memory drafting context", () => {
     expect(() => resolveDraftContext(adventure, { ...request, context: { ...request.context, storyCardIds: ["gone"] } })).toThrow("missing");
     expect(() => resolveDraftContext(adventure, { ...request, targetId: adventure.components[0].id })).toThrow("type changed");
   });
-  it("rejects oversized input before making a provider call", async () => {
+  it("sends an above-allowance component request in full instead of blocking it", async () => {
     const { adventure, request } = fixture();
     adventure.tokenBudgetSettings.maxContextTokens = 500;
-    await expect(generateMemoryDraft(adventure, defaultModelConfig, request)).rejects.toThrow("Nothing was shortened or sent");
-    expect(sendMemoryCompletion).not.toHaveBeenCalled();
+    const preview = draftPreview(adventure, request, defaultModelConfig);
+    expect(preview.overAllowance).toBe(true);
+    response();
+    await generateMemoryDraft(adventure, defaultModelConfig, request);
+    expect(sendMemoryCompletion).toHaveBeenCalledTimes(1);
   });
   it("sends an above-allowance card request in full, exactly as previewed", async () => {
     const { adventure, request } = fixture();
