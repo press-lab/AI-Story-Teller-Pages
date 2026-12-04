@@ -182,3 +182,37 @@ it.each([
   expect(result.operations.map(operation => operation.subject)).toEqual(["Survey"]);
   expect(result.diagnostics).toEqual([expect.objectContaining({ reason: expect.stringContaining("Malformed autonomous") })]);
 });
+describe("optional [keys: ...] tag on a note", () => {
+  const inline = (text: string) => parse(text, ["S1"], { inlineEvidence: true, tolerant: true });
+  it("strips the tag from the fact and keeps the keys", () => {
+    const [op] = inline("(lore: Meeting Dara at Voltage = Dara and Seth met in line at Voltage. [keys: night at Voltage; met in line; Louie the bouncer])").operations;
+    expect(op.content).toBe("Dara and Seth met in line at Voltage.");
+    expect(op.suggestedKeys).toEqual(["night at Voltage", "met in line", "Louie the bouncer"]);
+  });
+  it("handles the tag placed after the closing parenthesis", () => {
+    const [op] = inline("(lore: X = Fact here.) [keys: a phrase; another phrase]").operations;
+    expect(op.content).toBe("Fact here.");
+    expect(op.suggestedKeys).toEqual(["a phrase", "another phrase"]);
+  });
+  it("handles the || keys: form", () => {
+    const [op] = inline("(lore: X = Fact here. || keys: a phrase; another phrase)").operations;
+    expect(op.content).toBe("Fact here.");
+    expect(op.suggestedKeys).toEqual(["a phrase", "another phrase"]);
+  });
+  it("keeps update metadata intact beside the tag", () => {
+    const [op] = inline("(lore.update: Subject = fact || Destination Title || reason [keys: a phrase])").operations;
+    expect(op.content).toBe("fact");
+    expect(op.loreAppend).toEqual({ destination: "Destination Title", reason: "reason" });
+    expect(op.suggestedKeys).toEqual(["a phrase"]);
+  });
+  it("leaves a note without a tag unchanged", () => {
+    const [op] = inline("(lore: X = Fact here.)").operations;
+    expect(op.content).toBe("Fact here.");
+    expect(op.suggestedKeys).toBeUndefined();
+    expect(op).not.toHaveProperty("suggestedKeys");
+  });
+  it("keeps at most five keys", () => {
+    const [op] = inline("(lore: X = Fact here. [keys: a1; b2; c3; d4; e5; f6])").operations;
+    expect(op.suggestedKeys).toEqual(["a1", "b2", "c3", "d4", "e5"]);
+  });
+});

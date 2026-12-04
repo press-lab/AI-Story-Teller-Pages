@@ -372,6 +372,7 @@ Example of one event calling for both:
 (lore: Elliot's grant source = Elliot told Seth his research grant came from his estranged father.)
 (relationship: Elliot + Seth = Seth now knows Elliot's grant came from his estranged father, which Elliot had hidden from everyone else.)
 Relationship notes take no || fields.
+Lore, location, object, faction and custom notes may end with [keys: phrase; phrase]: 2-5 short natural phrases someone would later say to recall it, such as places, named objects, nicknames or "the night at Voltage". No bare character names and no filler words. This is the one place you suggest triggers.
 Write at most ${INLINE_NOTE_LIMIT} notes. Write no notes when nothing new is worth saving; then the reply is only the story.
 No tags, no S1 label, no NONE, no Evidence lines, no JSON. Nothing comes after the story.`;
 export const INLINE_MEMORY_REMINDER = "Reply format: first any memory notes about the earlier saved scene, one per line, or none if nothing new matters. Then write the story. Nothing after the story. Shape: (label: Subject = New information) lines, then the story.";

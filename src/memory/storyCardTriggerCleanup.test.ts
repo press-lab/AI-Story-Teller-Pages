@@ -18,9 +18,18 @@ describe("trigger cleanup", () => {
   });
   it("accepts title-only recall, rejects malformed responses and overly broad keys", () => {
     expect(parseTriggerCleanup(JSON.stringify([answer("thanks", [])]), [card])[0].keys).toEqual([]);
-    for (const raw of ["not json", "{}", JSON.stringify([answer("thanks", ["she"])]), JSON.stringify([answer("thanks", Array(9).fill("valid event"))])]) {
+    for (const raw of ["not json", "{}", JSON.stringify([answer("thanks", Array(9).fill("valid event"))])]) {
       expect(parseTriggerCleanup(raw, [card])[0].error).toBeTruthy();
     }
+  });
+  it("drops one overly broad key and keeps the card's other suggestions", () => {
+    const [result] = parseTriggerCleanup(JSON.stringify([answer("thanks", ["night at Voltage", "dinner"])]), [card]);
+    expect(result.error).toBeUndefined();
+    expect(result.keys).toEqual(["night at Voltage"]);
+    expect(parseTriggerCleanup(JSON.stringify([answer("thanks", ["she"])]), [card])[0].keys).toEqual([]);
+  });
+  it("tells the model that mechanically cut word pairs are not valid keys", () => {
+    expect(TRIGGER_CLEANUP_POLICY).toContain('"off the", "him back" or "set up"');
   });
   it("bounds by input and output budgets and skips oversized/regex cards without truncation", () => {
     const cards = Array.from({ length: 19 }, (_, i) => ({ ...card, id: `card${i}` }));

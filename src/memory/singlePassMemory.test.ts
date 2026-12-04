@@ -154,7 +154,7 @@ describe("simple memory command protocol", () => {
     expect(complete(memoryCommand()).sources[0].findings).toEqual([{
       kind: "storyCard", targetId: null, title: "The spell", content: "The spell held.", reason: "Extracted from narrator source Narrator-One.",
       evidenceQuotes: [{ messageId: "Narrator-One", quote: '\"The spell held.\"' }], candidateOnly: true,
-      operation: "create", storyCardType: "lore", memoryMode: "static", eventStatus: "unresolved", participants: [], suggestedTriggers: ["spell", "spell held"],
+      operation: "create", storyCardType: "lore", memoryMode: "static", eventStatus: "unresolved", participants: [], suggestedTriggers: ["spell held"],
     }]);
   });
   it("appends using the existing type and mode", () => {

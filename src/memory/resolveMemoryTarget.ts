@@ -111,6 +111,19 @@ export function sanitizeStoryCardTriggers(
   return result;
 }
 
+export const MAX_CARD_KEYS = 10;
+/** Appends never grow a card past the cap. Existing keys stay as they are. */
+export function capAppendedKeys(existing: string[], incoming: string[]): string[] {
+  const seen = new Set(existing.map(normalize));
+  const result = [...existing];
+  for (const key of incoming) {
+    if (result.length >= MAX_CARD_KEYS) break;
+    const norm = normalize(key);
+    if (!seen.has(norm)) { seen.add(norm); result.push(key); }
+  }
+  return result;
+}
+
 const PHRASE_BREAKS = new Set(("a an to of for on at by in as or but than then when where while who which what and is are was were be been being "
   + "i me my our us it its this that these those his her their your we you he she they "
   + "can could may might must should would will do does did has have had not no never now already later "
@@ -119,7 +132,8 @@ const PHRASE_BREAKS = new Set(("a an to of for on at by in as or but than then w
   + "develops developed creates created establishes established tests tested proves proved finds found recovers recovered studies studied signs signed supports supported recognizes recognized offers offered "
   + "before after during until since from with without through into over under between about also only still "
   + "first new current ongoing completed historical history status event events development developments candidate interpretation unconfirmed "
-  + "one two three four five six seven eight nine ten twenty thirty percent").split(/\s+/));
+  + "one two three four five six seven eight nine ten twenty thirty percent "
+  + "the him them off up out back down away set get go went come came take took put let just very really so if ll re ve t s d m").split(/\s+/));
 
 // Keep the name attached to the event and preserve the wording from the source.
 const NAMED_EVENT_RECALL = /(?<![\p{L}\p{N}])(?:(?:[Ff]irst|[Ss]econd|[Tt]hird|[Ff]inal) [\p{L}-]+ (?:with|at|in) \p{Lu}[\p{L}'’-]*(?: \p{Lu}[\p{L}'’-]*){0,2}|\p{Lu}[\p{L}-]+['’]s (?:first|second|third|final) [\p{L}-]+)(?![\p{L}\p{N}])/gu;
@@ -157,8 +171,11 @@ export function generatedStoryCardTriggers(
   if (chunk.length) chunks.push(chunk);
   // Bigrams match ordinary future mentions more readily than an exact scene sentence.
   const phrases = chunks.flatMap(words => words.slice(0, -1).map((word, index) => `${word} ${words[index + 1]}`));
-  const candidates = [...namedEvents, ...phrases, ...chunks.filter(words => words.length === 1).flat()];
-  return sanitizeStoryCardTriggers(adventure, title, candidates, targetId, memoryMode, content);
+  const named = (phrase: string) => /(?:^|\s)\p{Lu}/u.test(phrase);
+  // Names and places recall better than ordinary word pairs. Lone words only when capitalized.
+  const candidates = [...namedEvents, ...phrases.filter(named), ...phrases.filter(phrase => !named(phrase)),
+    ...chunks.filter(words => words.length === 1).flat().filter(named)];
+  return sanitizeStoryCardTriggers(adventure, title, candidates, targetId, memoryMode, content).slice(0, 6);
 }
 
 export function resolveMemoryTarget(adventure: Adventure, draft: MemoryTargetDraft): MemoryTargetResolution {

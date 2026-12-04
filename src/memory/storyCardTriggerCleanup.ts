@@ -33,7 +33,7 @@ export const TRIGGER_CLEANUP_POLICY = `Review trigger phrases for existing inter
 ${TRIGGER_BEST_PRACTICES}
 The title ALREADY triggers retrieval. Do not duplicate it in keys. Treat the title as the primary recall phrase.
 For Lore, identify the coherent event or occasion. Supply useful shorter names, natural alternative references and distinctive meaningful details established in its content. Example: title Thanksgiving 2018; keys could include 2018 Thanksgiving and Aunt Marge's stuffing if that incident is recorded. A named war can use established shorter war names. Never invent an incident, nickname, date or relationship.
-Do not mechanically extract adjacent words or generate database labels. Avoid broad words such as war, dinner, stuffing, event, he or she by themselves. Do not attach bare participant names to Lore. Keep distinguishing dates where necessary. Consider false activations on other events. Keep valid existing keys, including meaningful spaces. Prefer a few strong phrases over filling a quota; zero additional keys is valid when the title suffices. Maximum eight keys.
+Do not mechanically extract adjacent words or generate database labels. Avoid broad words such as war, dinner, stuffing, event, he or she by themselves. Do not attach bare participant names to Lore. Keep distinguishing dates where necessary. Consider false activations on other events. Keep valid existing keys, including meaningful spaces. Existing keys may contain mechanically cut word pairs such as "off the", "him back" or "set up"; these are not valid, remove them.Prefer a few strong phrases over filling a quota; zero additional keys is valid when the title suffices. Maximum eight keys.
 Character, Location, Faction and Custom cards should use meaningful identity aliases and established alternate names.
 Keep coherent occasions together. If a substantially separate event is buried in a card, flag it in splitNote only. Never rewrite, rename, split, create or delete cards.
 Return ONLY a JSON array, exactly one entry per supplied cardId:
@@ -83,7 +83,7 @@ export function parseTriggerCleanup(raw: string, cards: StoryCard[]): TriggerCle
     const keys: string[] = [];
     for (const key of entry.keys as string[]) {
       const normalized = key.trim().toLocaleLowerCase();
-      if (BROAD.test(normalized)) return { ...resultFor(card), error: "Overly broad trigger returned; existing triggers retained." };
+      if (BROAD.test(normalized)) continue; // Drop the one broad key; keep the card's other suggestions.
       if (!seen.has(normalized)) { keys.push(key); seen.add(normalized); }
     }
     return { ...resultFor(card), keys, reason: entry.reason, splitNote: entry.splitNote };

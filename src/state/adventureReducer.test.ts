@@ -2056,3 +2056,31 @@ it.each(["pending", "rejected"] as const)("records narrated facts independently 
   const lateApproval = adventureReducer(state, { type: "APPROVE_MEMORY_PROPOSAL", proposalId: proposal.id });
   expect(lateApproval.storyCards).toEqual(state.storyCards);
 });
+
+describe("appended Story Card keys are capped", () => {
+  function approveAppend(existingKeys: string[], proposedKeys: string[]) {
+    const base = baseAdventure();
+    const card = makeStoryCard({ id: "voltage", title: "Meeting Dara at Voltage", type: "lore", content: "They met in line.", keys: existingKeys });
+    let state = reduce({ ...base, storyCards: [card] }, {
+      type: "ADD_MEMORY_PROPOSAL",
+      proposal: makeMemoryProposal({ id: "append-keys", proposedType: "storyCard", storyCardType: "lore", targetId: "voltage",
+        title: card.title, content: "Dara left a note at the bar.", suggestedTriggers: proposedKeys }),
+    });
+    state = reduce(state, { type: "APPROVE_MEMORY_PROPOSAL", proposalId: "append-keys" });
+    return state.storyCards.find(entry => entry.id === "voltage")!;
+  }
+  it("leaves a card that already has ten keys unchanged", () => {
+    const existing = Array.from({ length: 10 }, (_, index) => "existing phrase " + String.fromCharCode(97 + index));
+    const updated = approveAppend(existing, ["note at the bar", "bar note"]);
+    expect(updated.content).toContain("Dara left a note at the bar.");
+    expect(updated.keys).toEqual(existing);
+  });
+  it("adds new keys to a small card only up to ten, keeping the originals first", () => {
+    const updated = approveAppend(["night at Voltage", "Voltage line"],
+      Array.from({ length: 8 }, (_, index) => "bar phrase " + String.fromCharCode(97 + index)));
+    expect(updated.content).toContain("Dara left a note at the bar.");
+    expect(updated.keys.length).toBeLessThanOrEqual(10);
+    expect(updated.keys.slice(0, 2)).toEqual(["night at Voltage", "Voltage line"]);
+    expect(updated.keys.length).toBeGreaterThan(2);
+  });
+});

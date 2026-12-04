@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDefaultAdventure, makeStoryCard } from "../state/defaults";
-import { generatedStoryCardTriggers, resolveMemoryTarget, sanitizeStoryCardTriggers } from "./resolveMemoryTarget";
+import { capAppendedKeys, generatedStoryCardTriggers, MAX_CARD_KEYS, resolveMemoryTarget, sanitizeStoryCardTriggers } from "./resolveMemoryTarget";
 
 describe("resolveMemoryTarget", () => {
   it("appends current state to a legacy static profile", () => {
@@ -214,4 +214,30 @@ it.each(["character", "location"] as const)("routes same-subject facts to a %s d
       targetId, memoryMode: "static", content: "An established magical rule concerning this subject." });
     expect(routed.targetId).toBe("identity"); expect(routed.storyCardType).toBe(type);
   }
+});
+
+describe("capAppendedKeys", () => {
+  it("fills an existing card up to the cap and keeps existing keys first", () => {
+    const incoming = Array.from({ length: 9 }, (_, index) => "new phrase " + String.fromCharCode(97 + index));
+    const keys = capAppendedKeys(["one", "two", "three"], incoming);
+    expect(keys).toHaveLength(MAX_CARD_KEYS);
+    expect(keys.slice(0, 3)).toEqual(["one", "two", "three"]);
+  });
+  it("never grows or trims a card that is already at or over the cap", () => {
+    const full = Array.from({ length: 12 }, (_, index) => "key " + String.fromCharCode(97 + index));
+    expect(capAppendedKeys(full, ["fresh phrase"])).toEqual(full);
+  });
+  it("does not add case or punctuation duplicates", () => {
+    expect(capAppendedKeys(["Night at Voltage"], ["night at voltage!", "Louie"])).toEqual(["Night at Voltage", "Louie"]);
+  });
+});
+
+describe("fallback phrase cutter drops mechanical word pairs", () => {
+  it("does not emit filler pairs and stays within six keys", () => {
+    const adventure = createDefaultAdventure();
+    const keys = generatedStoryCardTriggers(adventure, "Studio night", "Dara shoved the door off the hinges and set up the camera, then pulled him back.",
+      undefined, undefined, "static", "lore").map(key => key.toLowerCase());
+    for (const junk of ["off the", "set up", "him back", "the door", "the camera"]) expect(keys).not.toContain(junk);
+    expect(keys.length).toBeLessThanOrEqual(6);
+  });
 });

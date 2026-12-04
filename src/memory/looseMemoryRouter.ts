@@ -195,7 +195,7 @@ export function buildLooseFinding(a: Adventure, source: Source, op: LooseMemoryO
       base.participants = characterParticipants(a.storyCards, op.content);
       base.operation = card ? "append" : "create";
       base.memoryMode = card?.memoryMode ?? "static";
-      base.suggestedTriggers = generatedStoryCardTriggers(a, base.title, op.content, undefined, card?.id, base.memoryMode, base.storyCardType);
+      base.suggestedTriggers = generatedStoryCardTriggers(a, base.title, op.content, op.suggestedKeys, card?.id, base.memoryMode, base.storyCardType);
       // An attached source proves provenance, not completion. Preserve all factual modality in content.
       base.eventStatus = "unresolved";
       base.destinationCandidates = destination.candidates;
@@ -257,7 +257,7 @@ export function routeLooseMemoryOperations(a: Adventure, batch: PreparedSinglePa
           kind: "storyCard", storyCardType: "lore", targetId: null, operation: "create",
           title: op.subject, content: op.content, reason: "Authorized autonomous world development.",
           candidateOnly: false, evidenceQuotes: [], memoryMode: "static", eventStatus: "unresolved",
-          suggestedTriggers: generatedStoryCardTriggers(a, op.subject, op.content, undefined, undefined, "static", "lore"),
+          suggestedTriggers: generatedStoryCardTriggers(a, op.subject, op.content, op.suggestedKeys, undefined, "static", "lore"),
           participants: characterParticipants(a.storyCards, op.content),
           autonomous: {
             knownTo: op.autonomous.knownTo,

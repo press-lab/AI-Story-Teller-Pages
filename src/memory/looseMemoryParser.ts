@@ -18,6 +18,7 @@ export interface LooseMemoryOperation {
   evidenceQuote?: string;
   autonomous?: { subjectAliases: string[]; knownTo: string[]; thoughts?: unknown[] };
   loreAppend?: { destination: string; reason: string };
+  suggestedKeys?: string[];
 }
 export interface LooseMemoryParseResult {
   operations: LooseMemoryOperation[];
@@ -163,6 +164,21 @@ export function parseLooseMemoryOperations(text: string, allowedSourceAliases: r
       if (content.split(closing).length > content.split(opening).length) content = content.slice(0, closer.index).trim();
     }
     content = cleanEdge(content);
+    // Optional trailing keys tag: "[keys: a; b]" or "|| keys: a; b". Never part of the fact.
+    const keysTag = /\s*(?:\[\s*keys?\s*:\s*([^\]\n]*)\]|\|\|\s*keys?\s*:\s*([^\n]*))\s*$/i.exec(content);
+    const suggestedKeys = keysTag
+      ? (keysTag[1] ?? keysTag[2]).split(/[;,]/).map(key => cleanEdge(key)).filter(Boolean).slice(0, 5)
+      : undefined;
+    if (keysTag) {
+      content = content.slice(0, keysTag.index).trim();
+      // "(lore: X = fact.) [keys: a]" leaves an orphan ")" once the tag is removed.
+      const orphan = /\s*([)\]}])$/.exec(content);
+      if (orphan) {
+        const closing = orphan[1], opening = closing === ")" ? "(" : closing === "]" ? "[" : "{";
+        if (content.split(closing).length > content.split(opening).length) content = content.slice(0, orphan.index).trim();
+      }
+      content = cleanEdge(content);
+    }
     if (h.label.subtype === "autonomousLore" || h.label.subtype === "invalidAutonomousLore") {
       const fields = content.split("||").map(field => field.trim());
       const [event, aliases, knowledge, ...thoughtFields] = fields;
@@ -186,7 +202,8 @@ export function parseLooseMemoryOperations(text: string, allowedSourceAliases: r
         }
       }
       result.operations.push({ sourceAlias: pendingSource, ...h.label, subject: h.subject, content: event, ordinal: index,
-        explicitCreation: false, explicitUpdate: false, autonomous: { subjectAliases, knownTo: [...new Set(knownTo)], ...(thoughts.length ? { thoughts } : {}) } });
+        explicitCreation: false, explicitUpdate: false, autonomous: { subjectAliases, knownTo: [...new Set(knownTo)], ...(thoughts.length ? { thoughts } : {}) },
+        ...(suggestedKeys?.length ? { suggestedKeys } : {}) });
       evaluated.add(pendingSource);
       return;
     }
@@ -211,7 +228,8 @@ export function parseLooseMemoryOperations(text: string, allowedSourceAliases: r
     if (loreFields.length) content = fact;
     if (!h.subject || !content) { reject("Malformed operation: empty subject or factual content.", pendingSource, index); return; }
     result.operations.push({ sourceAlias: pendingSource, ...h.label, subject: h.subject, content, ordinal: index, ...(evidenceQuote ? { evidenceQuote } : {}),
-      ...(relationshipParticipants ? { relationshipParticipants } : {}), explicitCreation: !relationshipParticipants && h.creation, explicitUpdate: !relationshipParticipants && h.update, ...(enduringReason ? { enduringReason } : {}), ...(loreAppend ? { loreAppend } : {}) });
+      ...(relationshipParticipants ? { relationshipParticipants } : {}), explicitCreation: !relationshipParticipants && h.creation, explicitUpdate: !relationshipParticipants && h.update, ...(enduringReason ? { enduringReason } : {}), ...(loreAppend ? { loreAppend } : {}),
+      ...(suggestedKeys?.length ? { suggestedKeys } : {}) });
     evaluated.add(pendingSource);
   };
   // A bracket followed by an operation head is a boundary even if the preceding block never closed.

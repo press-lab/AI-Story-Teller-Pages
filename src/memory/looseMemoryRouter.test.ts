@@ -410,3 +410,14 @@ it("resolves only an authorized active subject and attaches local provenance", a
   subject.autonomousDevelopment = false;
   expect(route("S3\n" + autonomousEvent)[2].rejected[0].reason).toMatch(/unauthorized/i);
 });
+describe("model-suggested keys from the note", () => {
+  const note = (keys: string) => "(lore: Voltage meeting = Seth met Dara in the line at Voltage on Milwaukee Avenue." + keys + ")";
+  it("uses the keys the note supplies", async () => {
+    const r = await routed(note(" [keys: night at Voltage; Voltage line]"));
+    expect(r.result.findings[0].suggestedTriggers).toEqual(expect.arrayContaining(["night at Voltage", "Voltage line"]));
+  });
+  it("still generates local keys when the note has none", async () => {
+    const r = await routed(note(""));
+    expect(r.result.findings[0].suggestedTriggers?.length ?? 0).toBeGreaterThan(0);
+  });
+});
