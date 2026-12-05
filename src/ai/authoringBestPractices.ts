@@ -7,7 +7,7 @@ export const betterRepositoryGuideSources = [
   "https://better-repository.netlify.app/guides?tab=story-cards",
 ];
 
-export const NARRATION_RULES_BEST_PRACTICES = AUTHORING_SECTIONS.filter((section) => ["narration-behavior", "scene-control"].includes(section.id)).map((section) => `${section.title}:\n${section.text}`).join("\n\n");
+export const NARRATION_RULES_BEST_PRACTICES = AUTHORING_SECTIONS.filter((section) => ["narration-behavior", "scene-control", "voice-and-prose"].includes(section.id)).map((section) => `${section.title}:\n${section.text}`).join("\n\n");
 
 export const AI_INSTRUCTIONS_BEST_PRACTICES = includeNpcAuthoringRules(`AI Instructions best practices:
 ${AUTHORING_SECTIONS.find((section) => section.id === "participation-pacing")!.text}

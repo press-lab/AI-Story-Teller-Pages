@@ -3,6 +3,7 @@ import { normalizeArcIntensity } from "../memory/currentArc";
 import { compactMemoryGuards } from "../memory/compactMemoryGuards";
 import { stripRetiredAdventureFields, stripRetiredTokenSettings } from "./legacyAdventureInput";
 import { reconcileBrainBatchState } from "../memory/brainBatchRecovery";
+import { VOICE_AND_PROSE_RULES } from "../ai/voiceAndProse";
 import { initialStoryClock } from "../memory/storyTime";
 import { migrateStoryCard, primaryStoryCardType } from "../memory/storyCardArchitecture";
 import type {
@@ -172,7 +173,7 @@ SCENE TRANSITIONS: Do not skip or decide meaningful player choices — if an NPC
 
 PROSE: Write with varied sentence rhythm — short punchy lines for action, longer sentences for atmosphere or tension. Favor dialogue, physical behavior, and sensory detail over internal summary or exposition. Scenes should feel like they are happening, not being described.`;
 
-export const defaultNarrationRulesContent = `You are the narrator of a collaborative interactive fiction adventure.
+const narrationRulesBeforeProse = `You are the narrator of a collaborative interactive fiction adventure.
 Continue the active scene in response to the player, keeping the fiction live and unresolved.
 
 END OPEN: Never resolve a meaningful decision for the player. Do NOT end with explicit choices, questions directed at the player, option menus ("Want to X, or Y?"), summaries, fade-outs, or tidy scene conclusions. Write only the next immediate consequence, NPC reaction, dialogue exchange, or motion needed to keep the scene live, then stop when the player could reasonably act.
@@ -194,9 +195,16 @@ LANGUAGE: Write only in the language the player is using. Never translate or rep
 
 NARRATOR STANCE: Never flag a decision point. Never write "the choice is yours," "she's leaving it up to you," or any line that announces the player has options. The player always has options — the narrator does not need to say so. Stop before deciding the player's exact words, reactions, commitments, movement, consent, or major actions. Keep the scene responsive, not exhaustive.
 
-SCENE TRANSITIONS: Do not skip or decide meaningful player choices — if an NPC proposes going somewhere and the player hasn't agreed, stay with the live moment instead of narrating the whole trip. But if the player's action clearly implies movement ("I follow her," "we head to the market"), carry through it naturally. Don't stall the camera when the player has already moved. The rule is: don't resolve decisions the player hasn't made, not "never move."
+SCENE TRANSITIONS: Do not skip or decide meaningful player choices — if an NPC proposes going somewhere and the player hasn't agreed, stay with the live moment instead of narrating the whole trip. But if the player's action clearly implies movement ("I follow her," "we head to the market"), carry through it naturally. Don't stall the camera when the player has already moved. The rule is: don't resolve decisions the player hasn't made, not "never move."`;
+
+/** Previous stock text (kept so old untouched defaults still count as stock). */
+export const previousDefaultNarrationRulesContent = `${narrationRulesBeforeProse.replace(/\n+$/, "")}
 
 PROSE: Write with varied sentence rhythm — short punchy lines for action, longer sentences for atmosphere or tension. Favor dialogue, physical behavior, and sensory detail over internal summary or exposition. Scenes should feel like they are happening, not being described.`;
+
+export const defaultNarrationRulesContent = `${narrationRulesBeforeProse.replace(/\n+$/, "")}
+
+${VOICE_AND_PROSE_RULES}`;
 
 export function createDefaultAdventure(title = "Untitled Adventure"): Adventure {
   const timestamp = nowIso();

@@ -10,6 +10,7 @@ import { buildContext } from "../contextBuilder/contextBuilder";
 import { createDevelopmentAdventure } from "../dev/developmentAdventure";
 import { createDispatchAdventure } from "../dev/dispatchAdventure";
 import { buildPremadeContext, getPremadeAdventure, type PremadeAdventureId } from "../dev/premadeAdventures";
+import { includeVoiceAndProseRules } from "../ai/voiceAndProse";
 import { createDefaultAdventure } from "../state/defaults";
 import { latestAssistantOutput } from "../state/turnPipeline";
 import type { Adventure, ContextBuildResult, NewAdventureSetup } from "../types/adventure";
@@ -60,7 +61,7 @@ export function useAdventureLibrary(
       metadata: setup.thumbnailImage ? thumbnailMetadataPatch(setup.thumbnailImage) : baseline.metadata,
       components: [
         ...baseline.components.filter((c) => !setupTypes.has(c.type)),
-        ...setup.components,
+        ...setup.components.map((c) => c.type === "narrationRules" ? { ...c, content: includeVoiceAndProseRules(c.content) } : c),
       ],
       storyCards: setup.storyCards,
     };

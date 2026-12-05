@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Adventure, MemoryPriorityMode, TokenBudgetSettings } from "../types/adventure";
+import { VOICE_AND_PROSE_RULES } from "../ai/voiceAndProse";
 import { createDefaultAdventure, defaultNarrationRulesContent, makeBrain, makeComponent, makeStoryCard } from "../state/defaults";
 import { approximateTokenCount } from "../tokenizer/approximateTokenCount";
 import { goldenAdventure, makeMemoryProposal } from "../test/goldenAdventure";
@@ -142,6 +143,8 @@ describe("buildContext", () => {
 
   it("defaults new adventures to always-second-person narration", () => {
     expect(defaultNarrationRulesContent).toContain("Always narrate in second person");
+    expect(defaultNarrationRulesContent).toContain(VOICE_AND_PROSE_RULES);
+    expect(defaultNarrationRulesContent).not.toContain("PROSE: Write with varied");
     expect(defaultNarrationRulesContent).not.toContain("first person, second person, or third person");
   });
 

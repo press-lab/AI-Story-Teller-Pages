@@ -1,7 +1,7 @@
 import type { Adventure, ChatMessage } from "../types/adventure";
 import { storyCardContextContent } from "./storyCardPolicy";
 import { matchPatterns } from "../triggers/matching";
-import { defaultNarrationRulesContent } from "../state/defaults";
+import { defaultNarrationRulesContent, previousDefaultNarrationRulesContent } from "../state/defaults";
 
 /** Named reference messages for background memory generation, not narrative events.
  * Never include private brains, pending proposals or retired data here.
@@ -10,7 +10,7 @@ export function memoryCanonMessages(adventure: Adventure, excerpt: string, task:
   const components = adventure.components.filter((component) => component.active && (
     ["narrationRules", "aiInstructions", "plotEssentials"].includes(component.type)
     || (component.type === "custom" && (component.alwaysOn || component.pinned || component.inclusionPolicy === "always"))
-  ) && !(component.type === "narrationRules" && component.content.trim() === defaultNarrationRulesContent.trim()));
+  ) && !(component.type === "narrationRules" && [defaultNarrationRulesContent, previousDefaultNarrationRulesContent].some((stock) => component.content.trim() === stock.trim())));
   // Discovery needs story evidence and nearby canon. Its long generic instructions
   // mention many card concepts and must not trigger unrelated reference cards.
   const references = discovery ? excerpt : [excerpt, task, ...components.map((component) => component.content)].join("\n");

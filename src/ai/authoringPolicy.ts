@@ -1,4 +1,7 @@
 import chatgptAuthoringInstructions from "./chatgptAuthoringInstructions.txt?raw";
+import { VOICE_AND_PROSE_SECTION_TEXT } from "./voiceAndProse";
+
+export { VOICE_AND_PROSE_RULES, VOICE_AND_PROSE_SECTION_TEXT, includeVoiceAndProseRules } from "./voiceAndProse";
 
 /** Shared authoring text only. Runtime memory policy is separate. */
 export const PLOT_ESSENTIALS_FOUNDATIONS_RULE = "NEVER include a NOW section, current-scene framing, active story date, current character positions, or temporary story state in Plot Essentials. Do not use headings such as NOW, CURRENTLY, or CURRENT SITUATION to describe the present moment. Plot Essentials contains enduring scenario foundations only. Put the starting moment in the Opening Scene. The application's story clock and gameplay history handle ongoing time and continuity.";
@@ -59,6 +62,7 @@ NPCs may conclude conversations, leave, arrive, interrupt, and initiate activiti
 Advance time proportionally. Preserve chronology, geography, travel durations, deadlines, and schedules; do not accelerate a scheduled event to force progression. Starting a journey does not automatically authorize arrival. Allow meaningful travel interactions. Condense uneventful travel when consistent with player intent and no established playable opportunity is discarded; never invent agreement or declare an active interaction finished to justify compression.
 End at the next immediate playable moment: dialogue, ongoing activity, an NPC action, physical development, or quiet situation. Stop before the player's next meaningful voluntary action. Do not manufacture a transition, question, revelation, complication, cliffhanger, emotional conclusion, or replacement scene to end a response. Avoid unsolicited decision menus and announcements such as "the choice is yours"; honor an explicitly requested choice-based format.
 Use the creator's requested perspective and tense. Treat Story Cards and components as reference material, not mandatory plot beats. Preserve completed events and resolved conflicts; new activity must not resurrect them without credible new circumstances.` },
+  { id: "voice-and-prose", title: "Voice and prose", text: VOICE_AND_PROSE_SECTION_TEXT },
   { id: "participation-pacing", title: "Scenario pacing, ensemble, and consequences", text: `Translate these principles into scenario-specific AI Instructions rather than repeating Narration Rules. Match the creator's intended genre, event frequency, tone, and player-control preference; do not impose an adult political sandbox, romance, or any named cast on every adventure.
 Prioritize actual participation over reaching milestones. Conversations, meals, work, training, experiments, travel, and shared activities may span multiple responses. Allow teasing, disagreement, silence, changes of subject, and quiet or self-contained experiences without compulsory revelations, relationship milestones, or consequences. Do not compress several playable interactions or introduce interruptions solely to escape quiet or intimate moments. A natural ending need not start a replacement scene.
 Keep ensemble members independent, with distinct personalities, expertise, flaws, loyalties, boundaries, schedules, and relationships with one another. Use plausible subsets of the cast. Do not make everyone admire, agree with, fear, or pursue the player, or become uniformly supportive and emotionally articulate during serious events.
@@ -141,4 +145,5 @@ export const AUTHORING_WORKFLOW = AUTHORING_WORKFLOW_SECTIONS.map(section => `${
 export const CHATGPT_AUTHORING_INSTRUCTIONS = includeNpcAuthoringRules(chatgptAuthoringInstructions
   .replace(/\r\n/g, "\n")
   .replace("{{NPC_CHARACTER_AMBITION_RULE}}", NPC_CHARACTER_AMBITION_RULE)
+  .replace("{{VOICE_AND_PROSE_BODY}}", VOICE_AND_PROSE_SECTION_TEXT)
   .trim());

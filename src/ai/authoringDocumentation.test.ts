@@ -25,6 +25,13 @@ describe("written authoring guidance", () => {
     expect(NARRATION_RULES_BEST_PRACTICES).toContain("Strict, Minor Actions, or Cinematic Flow");
   });
 
+  it("shares the Voice and prose rules across authoring surfaces and Narration Rules", () => {
+    const voice = AUTHORING_SECTIONS.find(section => section.id === "voice-and-prose")!.text;
+    const doc = readFileSync(new URL("../../docs/aid-best-practices.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    for (const text of [AUTHORING_STANDARDS, CHATGPT_AUTHORING_INSTRUCTIONS, NARRATION_RULES_BEST_PRACTICES, doc]) expect(text).toContain(voice);
+    expect(AI_INSTRUCTIONS_BEST_PRACTICES).not.toContain(voice);
+  });
+
   it.each(["character-knowledge", "npc-autonomy"])("shares %s across authoring surfaces", (id) => {
     const section = AUTHORING_SECTIONS.find(section => section.id === id)!;
     const bestPractices = readFileSync(new URL("../../docs/aid-best-practices.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");

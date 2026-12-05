@@ -72,6 +72,12 @@ Use the creator's requested perspective and tense. Treat Story Cards and compone
 
 ⸻
 
+Voice and prose
+
+{{VOICE_AND_PROSE_BODY}}
+
+⸻
+
 Scenario pacing, ensemble, and consequences
 
 Translate these principles into scenario-specific AI Instructions rather than repeating Narration Rules. Match the creator's intended genre, event frequency, tone, and player-control preference; do not impose an adult political sandbox, romance, or any named cast on every adventure.
